@@ -5,6 +5,7 @@ dist/
 
 # Rust build output
 /target/
+/release/
 /src-tauri/target/
 /src-tauri/src-tauri/
 /src-tauri/gen/schemas/
