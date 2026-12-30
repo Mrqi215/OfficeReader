@@ -5,6 +5,7 @@ mod office;
 mod office_commands;
 mod shortcuts;
 mod sources;
+mod update_network;
 mod updater;
 use reader_core::DbState;
 

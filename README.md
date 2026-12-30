@@ -2,8 +2,9 @@
 
 Office Reader 是一个离线优先的本地小说阅读器，使用 Word 和 Excel 的视觉隐喻承载自己的阅读数据。当前可运行版本支持 TXT、Markdown、HTML、EPUB 导入，以及桌面版 DOCX/XLSX 导入导出；同时提供章节识别、书库、阅读进度、窗口状态恢复和 Word / Excel 两种阅读模式。
 
-## 0.0.2 更新
+## 0.0.1 代理修复重发版
 
+- 修复 Windows 更新下载未使用系统代理；软件更新页可选择自动跟随系统代理或手动配置 HTTP / HTTPS / SOCKS5 / SOCKS5H 代理，检查清单和下载附件共用代理。
 - 整理书库与设置页，侧栏收起按钮移至顶部品牌栏；改善深色主题、键盘焦点和 640×480 小窗口布局。
 - 修复 Word 目录与章节切换，优化长章节虚拟渲染和阅读位置恢复；Excel 随窗口宽度换行，调整字号或窗口大小时保留位置。
 - 修复收藏/标签与全文搜索联动、过期搜索结果、空书库恢复、桌面删除和在线章节缓存；笔记保存失败时保留草稿。
@@ -35,7 +36,7 @@ Office Reader 是一个离线优先的本地小说阅读器，使用 Word 和 Ex
     npx playwright install chromium
     npm run test:ui
 
-也可使用已安装的 Chrome，例如 Linux 下运行 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/google-chrome npm run test:ui`。脚本自行在 1431 端口启动测试服务，使用独立浏览器上下文，并将截图保存在 `.cache-tools/v0.0.2/`。
+也可使用已安装的 Chrome，例如 Linux 下运行 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/google-chrome npm run test:ui`。脚本自行在 1431 端口启动测试服务，使用独立浏览器上下文，并将截图保存在 `.cache-tools/proxy-fix/ui/`。
 
 统一构建工具：
 
@@ -83,7 +84,7 @@ Linux 构建结果：`target/x86_64-pc-windows-gnu/release/OfficeReader.exe`；W
 
 Windows 单文件便携版从 GitHub Releases 检查并下载更新。检查地址为 `https://github.com/Mrqi215/OfficeReader/releases/latest/download/latest.json`；在线更新需要两个附件：`OfficeReader.exe` 和 `latest.json`；完整 Release 另提供 Linux AppImage。清单记录纯语义版本号和 EXE 的 SHA-256，客户端校验通过后才替换旧程序。更新文件由 GitHub Releases 分发，不依赖本机更新服务或 Cloudflare Tunnel。
 
-当前版本为 `0.0.2`；支持自动更新的 `0.0.1` Windows 便携版可升级到此版本。后续版本必须递增，客户端不会重复安装相同版本。
+当前发布为 `0.0.1` 代理修复重发版，替换原有 `v0.0.1` 附件，并撤下 `v0.0.2` Release 与标签。已安装旧 `0.0.1` 或 `0.0.2` 的用户需要从 Release 手动下载并替换程序：版本比较不会触发同版本更新或降级。后续正常发布应递增版本号。
 
 发布新版：
 
@@ -93,5 +94,7 @@ Windows 单文件便携版从 GitHub Releases 检查并下载更新。检查地�
 4. 不要重复使用已经发布的版本号；发布脚本会拒绝覆盖已有 Release。
 
 如需同时发布两个平台，先构建 Windows，并将 EXE 复制到 `release/`，再构建 Linux。打包前置步骤会清理整个 `target/`，切勿把尚未保存的另一个平台产物留在其中。将 AppImage 与上述两个在线更新附件一并上传到对应版本 Release。
+
+默认使用系统代理（Windows 手动代理设置，或 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` 环境变量；保留 `NO_PROXY` 规则）。仅浏览器扩展或 PAC 代理不会自动传给桌面下载器：可在 **软件更新 → 更新代理 → 手动配置** 填写代理软件实际监听的地址，例如 `http://127.0.0.1:7890` 或 `socks5h://127.0.0.1:1080`，端口以代理软件为准。切回“自动”恢复系统代理，并保留手动地址供下次使用；手动地址会覆盖自动代理，连接失败时会报错，不会静默改为直连。地址不接受账号、密码、路径或查询参数。
 
 用户在应用的 **软件更新 → 检查更新** 中检查新版本并下载。第一次在线更新还要求当前安装的是支持自动更新的 Windows 单文件便携版，并且应用所在目录可写。

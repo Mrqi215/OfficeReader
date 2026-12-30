@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { invokeCommand, isTauriRuntime } from '../data/tauri'
 
 const props = defineProps<{ beforeInstall: () => Promise<void> }>()
+const proxyMode = defineModel<'auto' | 'manual'>('proxyMode', { required: true })
+const proxyUrl = defineModel<string>('proxyUrl', { required: true })
+const activeProxy = computed(() => proxyMode.value === 'manual' ? proxyUrl.value.trim() : null)
 type UpdateInfo = { currentVersion: string; latestVersion: string; available: boolean; canInstall: boolean }
 type UpdateProgress = {
   phase: 'connecting' | 'downloading' | 'retrying' | 'verifying' | 'restarting'
@@ -15,6 +18,12 @@ const busy = shallowRef<'checking' | 'installing' | null>(null)
 const message = shallowRef('')
 const error = shallowRef('')
 const progress = shallowRef<UpdateProgress | null>(null)
+watch([proxyMode, proxyUrl], () => {
+  info.value = null
+  message.value = ''
+  error.value = ''
+  progress.value = null
+})
 const phaseLabels = {
   connecting: '正在连接更新服务…',
   downloading: '正在下载更新…',
@@ -54,6 +63,10 @@ async function checkForUpdates() {
   error.value = ''
   progress.value = null
   info.value = null
+  if (activeProxy.value === '') {
+    error.value = '请填写手动代理地址，或选择自动模式。'
+    return
+  }
   if (!isTauriRuntime()) {
     message.value = '请在桌面版中检查更新。'
     return
@@ -61,7 +74,7 @@ async function checkForUpdates() {
   busy.value = 'checking'
   message.value = '正在检查更新…'
   try {
-    const result = await invokeCommand<UpdateInfo>('check_update')
+    const result = await invokeCommand<UpdateInfo>('check_update', { proxyUrl: activeProxy.value })
     if (!result) throw new Error('未收到更新服务响应，请重试。')
     info.value = result
     message.value = result.available ? '发现新版本 v' + result.latestVersion : '当前已是最新版本。'
@@ -91,7 +104,7 @@ async function installUpdate() {
     const onProgress = new Channel<UpdateProgress>()
     onProgress.onmessage = (next) => { progress.value = next }
     message.value = '正在连接更新服务…'
-    await invokeCommand('apply_update', { expectedVersion: info.value.latestVersion, onProgress })
+    await invokeCommand('apply_update', { expectedVersion: info.value.latestVersion, onProgress, proxyUrl: activeProxy.value })
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
     message.value = ''
@@ -105,6 +118,17 @@ async function installUpdate() {
   <section class="settings-card update-settings-card" :aria-busy="busy !== null">
     <div class="settings-card-heading"><h2>更新检查</h2></div>
     <div class="update-settings-body">
+      <label class="update-proxy-label" for="update-proxy-mode">更新代理</label>
+      <select id="update-proxy-mode" v-model="proxyMode" class="update-proxy-input" :disabled="!!busy" aria-describedby="update-proxy-help">
+        <option value="auto">自动（跟随系统代理）</option>
+        <option value="manual">手动配置</option>
+      </select>
+      <p v-if="proxyMode === 'auto'" id="update-proxy-help" class="update-proxy-help">自动使用系统代理，无需填写地址；系统未配置代理时直接连接。请在本机代理软件中开启“系统代理”。仅浏览器扩展或 PAC 代理请改用手动配置。</p>
+      <template v-else>
+        <label class="update-proxy-label" for="update-proxy">代理地址</label>
+        <input id="update-proxy" v-model="proxyUrl" class="update-proxy-input" type="text" :disabled="!!busy" placeholder="http://127.0.0.1:7890" aria-describedby="update-proxy-help" autocomplete="off" spellcheck="false" />
+        <p id="update-proxy-help" class="update-proxy-help">支持 HTTP、HTTPS、SOCKS5、SOCKS5H，例如 socks5h://127.0.0.1:1080。端口以代理软件为准，不含账号、密码或路径。</p>
+      </template>
       <p v-if="statusText" class="update-status" role="status" aria-live="polite"><span v-if="busy" class="action-loading-spinner" aria-hidden="true"></span>{{ statusText }}</p>
       <div v-if="progress" class="update-download-progress" :class="{ 'update-download-failed': error }">
         <div class="update-download-meta"><span>下载进度</span><strong>{{ downloadPercent === undefined ? '总大小未知' : downloadPercent + '%' }}</strong></div>

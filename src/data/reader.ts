@@ -48,6 +48,8 @@ export interface ReaderSettings {
   alwaysOnTop: boolean
   autoSave: boolean
   closeToTray: boolean
+  updateProxyMode: 'auto' | 'manual'
+  updateProxy: string
 }
 
 const BOOKS_KEY = 'office-reader.books.v1'
@@ -185,7 +187,7 @@ export async function deleteBookContent(bookId: string) {
 export function loadProgress(): ReadingPosition[] { return readJson<ReadingPosition[]>(PROGRESS_KEY, []) }
 export function saveProgress(progress: ReadingPosition[]) { writeJson(PROGRESS_KEY, progress) }
 export function loadSettings(): ReaderSettings {
-  const defaults: ReaderSettings = { readerMode: 'excel', colorTheme: 'light', fontScale: 'medium', excelFontFamily: '宋体', excelFontSize: 12, compactMode: false, alwaysOnTop: false, closeToTray: true, autoSave: true }
+  const defaults: ReaderSettings = { readerMode: 'excel', colorTheme: 'light', fontScale: 'medium', excelFontFamily: '宋体', excelFontSize: 12, compactMode: false, alwaysOnTop: false, closeToTray: true, autoSave: true, updateProxyMode: 'auto', updateProxy: '' }
   return { ...defaults, ...readJson<Partial<ReaderSettings>>(SETTINGS_KEY, {}) }
 }
 export function saveSettings(settings: ReaderSettings) { writeJson(SETTINGS_KEY, settings) }

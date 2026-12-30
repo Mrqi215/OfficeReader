@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
-const output = '.cache-tools/v0.0.2'
+const output = '.cache-tools/proxy-fix/ui'
 await mkdir(output, { recursive: true })
 const server = await createServer({ server: { host: '127.0.0.1', port: 1431, strictPort: true }, clearScreen: false })
 let browser
@@ -35,6 +35,39 @@ try {
   await page.getByRole('button', { name: '展开侧栏', exact: true }).click()
   await page.waitForFunction(() => document.querySelector('.side-rail')?.clientWidth === 232)
   await capture('library-desktop')
+
+  // Update proxy preferences must survive navigation and a full reload.
+  await page.getByRole('button', { name: /软件更新，当前版本/ }).click()
+  const proxyMode = page.getByRole('combobox', { name: '更新代理', exact: true })
+  const proxyInput = page.getByRole('textbox', { name: '代理地址', exact: true })
+  assert.equal(await proxyMode.inputValue(), 'auto')
+  assert.equal(await proxyInput.count(), 0)
+  await capture('update-proxy-auto')
+  await proxyMode.selectOption('manual')
+  assert.equal(await proxyInput.inputValue(), '')
+  await proxyInput.fill('http://127.0.0.1:7890')
+  await page.getByRole('button', { name: '检查更新', exact: true }).click()
+  await page.getByRole('status').filter({ hasText: '请在桌面版中检查更新。' }).waitFor()
+  await capture('update-proxy-desktop')
+  await page.reload()
+  await page.getByRole('button', { name: /软件更新，当前版本/ }).click()
+  assert.equal(await proxyMode.inputValue(), 'manual')
+  assert.equal(await proxyInput.inputValue(), 'http://127.0.0.1:7890')
+  await proxyInput.fill('socks5h://127.0.0.1:1080')
+  await page.setViewportSize({ width: 640, height: 480 })
+  await noPageOverflow()
+  await capture('update-proxy-small')
+  await proxyMode.selectOption('auto')
+  assert.equal(await proxyInput.count(), 0)
+  await capture('update-proxy-auto-small')
+  await page.reload()
+  await page.getByRole('button', { name: /软件更新，当前版本/ }).click()
+  assert.equal(await proxyMode.inputValue(), 'auto')
+  await proxyMode.selectOption('manual')
+  assert.equal(await proxyInput.inputValue(), 'socks5h://127.0.0.1:1080')
+  await proxyMode.selectOption('auto')
+  await page.setViewportSize({ width: 1280, height: 820 })
+  await page.getByRole('button', { name: '我的书库', exact: true }).click()
 
   // Favorites and text search must use the same scope.
   await page.locator('.book-card').first().getByRole('button', { name: '加入收藏' }).click()
@@ -235,6 +268,107 @@ try {
     return { staleLibraryDiscarded, closedReaderDiscarded, searchStopsAtLimit, partialCachePreserved, failedNoteDraftPreserved }
   })
   assert.deepEqual(regressionResults, { staleLibraryDiscarded: true, closedReaderDiscarded: true, searchStopsAtLimit: true, partialCachePreserved: true, failedNoteDraftPreserved: true })
+  // Exercise the update component's actual IPC argument flow without installing.
+  const updateResults = await page.evaluate(async () => {
+    const transformed = await (await fetch('/src/composables/useLibrarySearch.ts')).text()
+    const vueSpecifier = transformed.match(/from "([^"]*vue\.js[^"]*)"/)[1]
+    const { createApp, h, ref, nextTick } = await import(vueSpecifier)
+    const { default: UpdateSettings } = await import('/src/components/UpdateSettings.vue')
+    const { mockIPC, clearMocks } = await import('/node_modules/@tauri-apps/api/mocks.js')
+    const proxy = ref('  ')
+    const mode = ref('auto')
+    const calls = []
+    let finishCheck, finishInstall, failCheck = false, saved = false
+    const checkResponse = { currentVersion: '0.0.1', latestVersion: '0.0.3', available: true, canInstall: true }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const originalConfirm = window.confirm
+    window.confirm = () => true
+    const waitUntil = async (condition) => {
+      const deadline = performance.now() + 3000
+      while (!condition()) {
+        if (performance.now() > deadline) throw new Error('Update component test timed out')
+        await new Promise(requestAnimationFrame)
+      }
+      await nextTick()
+    }
+    mockIPC((command, args) => {
+      if (command === 'check_update') {
+        calls.push({ command, proxyUrl: args.proxyUrl })
+        if (failCheck) throw '代理连接失败'
+        if (calls.length === 1) return new Promise((resolve) => { finishCheck = () => resolve(checkResponse) })
+        return checkResponse
+      }
+      if (command === 'apply_update') {
+        calls.push({ command, proxyUrl: args.proxyUrl, version: args.expectedVersion })
+        args.onProgress.onmessage({ phase: 'downloading', downloadedBytes: 1024, totalBytes: 2048, attempt: 1 })
+        return new Promise((resolve) => { finishInstall = resolve })
+      }
+    })
+    const app = createApp({ setup: () => () => h(UpdateSettings, {
+      proxyMode: mode.value, 'onUpdate:proxyMode': (value) => { mode.value = value },
+      proxyUrl: proxy.value, 'onUpdate:proxyUrl': (value) => { proxy.value = value },
+      beforeInstall: async () => { saved = true },
+    }) })
+    try {
+      app.mount(host)
+      const check = () => host.querySelector('.update-actions button').click()
+      check()
+      await waitUntil(() => !!finishCheck)
+      const checkingLocked = host.querySelector('select').disabled
+      finishCheck()
+      await waitUntil(() => !host.querySelector('select').disabled)
+      const select = host.querySelector('select')
+      select.value = 'manual'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      await nextTick()
+      const staleResultCleared = !host.querySelector('.primary-button')
+      check()
+      await waitUntil(() => !!host.querySelector('[role=alert]'))
+      const emptyManualRejected = calls.length === 1 && host.querySelector('[role=alert]').textContent.includes('请填写手动代理地址')
+      const input = host.querySelector('input')
+      input.value = '  socks5h://127.0.0.1:1080  '
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await nextTick()
+      check()
+      await waitUntil(() => calls.length === 2 && !host.querySelector('input').disabled)
+      host.querySelector('.primary-button').click()
+      await waitUntil(() => !!finishInstall)
+      const installingLocked = host.querySelector('input').disabled && host.querySelector('select').disabled
+      const progressShown = host.querySelector('progress')?.value === 50
+      finishInstall()
+      await waitUntil(() => !host.querySelector('input').disabled)
+      failCheck = true
+      check()
+      await waitUntil(() => !!host.querySelector('[role=alert]'))
+      const connectionFailureVisible = host.querySelector('[role=alert]').textContent === '代理连接失败'
+      failCheck = false
+      select.value = 'auto'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      await nextTick()
+      check()
+      await waitUntil(() => calls.length === 5 && !host.querySelector('select').disabled)
+      const autoIgnoresSavedAddress = !host.querySelector('input') && proxy.value.trim() === 'socks5h://127.0.0.1:1080'
+      return { calls, checkingLocked, installingLocked, progressShown, saved, connectionFailureVisible, staleResultCleared, emptyManualRejected, autoIgnoresSavedAddress }
+    } finally {
+      app.unmount()
+      host.remove()
+      clearMocks()
+      delete window.__TAURI_INTERNALS__
+      delete window.__TAURI_EVENT_PLUGIN_INTERNALS__
+      window.confirm = originalConfirm
+    }
+  })
+  assert.deepEqual(updateResults, {
+    calls: [
+      { command: 'check_update', proxyUrl: null },
+      { command: 'check_update', proxyUrl: 'socks5h://127.0.0.1:1080' },
+      { command: 'apply_update', proxyUrl: 'socks5h://127.0.0.1:1080', version: '0.0.3' },
+      { command: 'check_update', proxyUrl: 'socks5h://127.0.0.1:1080' },
+      { command: 'check_update', proxyUrl: null },
+    ], checkingLocked: true, installingLocked: true, progressShown: true, saved: true, connectionFailureVisible: true, staleResultCleared: true, emptyManualRejected: true, autoIgnoresSavedAddress: true,
+  })
+  console.log('PASS: proxy defaults, persistence, narrow layout, check/install IPC arguments, busy lock, progress and connection errors')
   assert.deepEqual(errors, [])
   console.log('PASS: library filters/search, modal focus, settings, narrow Word/Excel, typography, chapter navigation, import/delete, virtualization, progress restoration, empty-library persistence, stale-request cancellation, search result limit, partial chapter caching and failed-note draft recovery; no browser exceptions.')
 } finally {

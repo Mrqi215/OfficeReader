@@ -200,17 +200,8 @@ async fn download_update(
     Ok(bytes)
 }
 
-fn update_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(300))
-        .https_only(true)
-        .build()
-        .map_err(|error| format!("无法初始化更新连接：{error}"))
-}
-
-async fn latest_manifest() -> Result<UpdateManifest, String> {
-    let response = update_client()?
+async fn latest_manifest(client: &reqwest::Client) -> Result<UpdateManifest, String> {
+    let response = client
         .get(UPDATE_MANIFEST_URL)
         .timeout(Duration::from_secs(20))
         .header(reqwest::header::CACHE_CONTROL, "no-cache")
@@ -233,10 +224,11 @@ async fn latest_manifest() -> Result<UpdateManifest, String> {
 }
 
 #[tauri::command]
-pub async fn check_update() -> Result<UpdateInfo, String> {
+pub async fn check_update(proxy_url: Option<String>) -> Result<UpdateInfo, String> {
     let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))
         .map_err(|error| format!("当前软件版本配置无效：{error}"))?;
-    let manifest = latest_manifest().await?;
+    let client = crate::update_network::client(proxy_url.as_deref())?;
+    let manifest = latest_manifest(&client).await?;
     let latest = semver::Version::parse(&manifest.version)
         .map_err(|error| format!("更新服务提供的版本号无效：{error}"))?;
 
@@ -254,6 +246,7 @@ pub async fn apply_update(
     webview: Webview,
     expected_version: String,
     on_progress: Option<JavaScriptChannelId>,
+    proxy_url: Option<String>,
 ) -> Result<(), String> {
     if !cfg!(windows) {
         return Err("自动更新适用于 Windows 单文件便携版。".to_string());
@@ -271,7 +264,8 @@ pub async fn apply_update(
         total_bytes: None,
         attempt: 1,
     });
-    let manifest = latest_manifest().await?;
+    let client = crate::update_network::client(proxy_url.as_deref())?;
+    let manifest = latest_manifest(&client).await?;
     let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))
         .map_err(|error| format!("当前软件版本配置无效：{error}"))?;
     let latest = semver::Version::parse(&manifest.version)
@@ -297,15 +291,10 @@ pub async fn apply_update(
 
     let asset_url = format!("{UPDATE_ORIGIN}/v{latest}/OfficeReader.exe");
     let mut attempt = 1;
-    let bytes = fetch_update(
-        &update_client()?,
-        &asset_url,
-        &manifest.sha256,
-        |progress| {
-            attempt = progress.attempt;
-            report(progress);
-        },
-    )
+    let bytes = fetch_update(&client, &asset_url, &manifest.sha256, |progress| {
+        attempt = progress.attempt;
+        report(progress);
+    })
     .await?;
     fs::write(&staged_path, &bytes).map_err(|error| {
         let _ = fs::remove_file(&staged_path);
@@ -691,9 +680,10 @@ mod tests {
     #[ignore = "requires the published update service and external network"]
     fn public_update_download_matches_manifest() {
         tauri::async_runtime::block_on(async {
-            let manifest = latest_manifest().await.unwrap();
+            let client = crate::update_network::client(None).unwrap();
+            let manifest = latest_manifest(&client).await.unwrap();
             let url = format!("{UPDATE_ORIGIN}/v{}/OfficeReader.exe", manifest.version);
-            let bytes = fetch_update(&update_client().unwrap(), &url, &manifest.sha256, |event| {
+            let bytes = fetch_update(&client, &url, &manifest.sha256, |event| {
                 eprintln!("{}", serde_json::to_string(&event).unwrap());
             })
             .await

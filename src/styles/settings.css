@@ -7,6 +7,10 @@
 .backup-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 18px 22px; }
 .backup-actions .secondary-button { min-height: 34px; padding-inline: 11px; }
 .update-settings-body { padding: 18px 22px 20px; }
+.update-proxy-label { display: block; margin-bottom: 8px; color: var(--text); font-size: 13px; font-weight: 550; }
+.update-proxy-input { display: block; width: 100%; min-width: 0; min-height: 36px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface-muted); color: var(--text); font: 13px var(--font-ui); }
+.update-proxy-input + .update-proxy-label { margin-top: 16px; }
+.update-proxy-help { margin: 8px 0 16px; color: var(--text-muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .update-status { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
 .update-error { color: #b54040; overflow-wrap: anywhere; }
 .update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
