@@ -1,0 +1,23 @@
+/* Shared reset, focus, and button primitives. */
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; min-height: 100%; width: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--font-ui); }
+button, input, select { font: inherit; }
+button { border: 0; cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .46; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+kbd { display: inline-flex; align-items: center; justify-content: center; min-height: 22px; padding: 2px 6px; border: 1px solid var(--line); border-bottom-color: var(--line-strong); border-radius: 4px; background: var(--surface-muted); color: var(--text-muted); font: 11px/1.2 var(--font-ui); white-space: nowrap; }
+.icon-button, .more-button, .view-toggle { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 6px; background: transparent; color: var(--text-muted); }
+.icon-button:hover, .more-button:hover, .view-toggle:hover { background: var(--surface-muted); color: var(--text); }
+.primary-button { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 17px; border-radius: 5px; background: var(--navy); color: white; font-size: 13px; font-weight: 600; transition: background .15s, transform .15s; }
+.primary-button:hover { background: var(--navy-dark); transform: translateY(-1px); }
+.text-button { border: 0; background: transparent; color: var(--accent); cursor: pointer; font-size: 11px; padding: 4px 0; }
+.text-button:hover { color: var(--text); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+.secondary-button { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface); color: var(--text); font-size: 12px; }
+.secondary-button:hover { border-color: var(--blue); color: var(--blue); }
+.window-controls { display: inline-flex; align-items: stretch; gap: 2px; flex: 0 0 auto; }
+[data-tauri-drag-region] { user-select: none; }
+.window-control { display: grid; place-items: center; width: 34px; height: 28px; padding: 0; border-radius: 3px; background: transparent; color: currentColor; font-size: 15px; line-height: 1; }
+.window-control:hover { background: rgb(0 0 0 / .07); }
+.window-control-close:hover { background: #d83a32; color: #fff; }

@@ -1,0 +1,22 @@
+# JavaScript dependencies and generated frontend bundles
+node_modules/
+dist/
+.vite/
+
+# Rust build output
+/target/
+/src-tauri/target/
+/src-tauri/src-tauri/
+/src-tauri/gen/schemas/
+
+# Local tooling and runtime caches
+.cache-tools/
+*.log
+*.tmp
+__pycache__/
+.DS_Store
+src-tauri/Cargo.lock
+
+# Locally staged update releases and backups
+/packaging/updates/
+/packaging/updates-backups/

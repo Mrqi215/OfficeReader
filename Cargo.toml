@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/reader-core",
+  "crates/reader-platform",
+  "src-tauri",
+]
+default-members = [
+  "crates/reader-core",
+  "crates/reader-platform",
+  "src-tauri",
+]
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+panic = "abort"

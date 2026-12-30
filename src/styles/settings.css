@@ -1,0 +1,59 @@
+/* Preferences, shortcuts, and import feedback. */
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; max-width: 940px; margin-top: 46px; }
+.settings-card { border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.settings-card-heading { padding: 21px 22px 16px; border-bottom: 1px solid var(--line); }
+.settings-card-heading h2 { margin: 0; color: var(--text); font-size: 15px; font-weight: 650; }
+.settings-card-heading p { margin: 4px 0 0; color: var(--text-muted); font-size: 12px; }
+.backup-actions { display: flex; gap: 8px; margin: 18px 22px 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.backup-actions .secondary-button { min-height: 34px; padding-inline: 11px; }
+.update-settings-body { padding: 18px 22px 20px; }
+.update-status { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.update-error { color: #b54040; overflow-wrap: anywhere; }
+.update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.update-actions .secondary-button, .update-actions .primary-button { min-height: 34px; padding-inline: 12px; }
+.update-actions button:disabled { opacity: .55; cursor: wait; }
+.update-download-progress { margin-top: 16px; }
+.update-download-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-muted); font-size: 13px; }
+.update-download-meta strong { color: var(--blue); font-variant-numeric: tabular-nums; }
+.update-download-track { display: block; appearance: none; width: 100%; height: 8px; margin-top: 9px; overflow: hidden; border: 0; border-radius: 4px; background: var(--surface-muted); accent-color: var(--blue); }
+.update-download-track::-webkit-progress-bar { border-radius: 4px; background: var(--surface-muted); }
+.update-download-track::-webkit-progress-value { border-radius: 4px; background: var(--blue); transition: width .1s linear; }
+.update-download-track::-moz-progress-bar { border-radius: 4px; background: var(--blue); }
+.update-download-track:indeterminate { background: linear-gradient(90deg, var(--surface-muted) 25%, var(--blue) 50%, var(--surface-muted) 75%); background-size: 200% 100%; animation: update-download-wait 1.4s linear infinite; }
+.update-download-track:indeterminate::-webkit-progress-bar { background: transparent; }
+.update-download-size { margin: 8px 0 0; color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.update-download-failed .update-download-meta strong { color: var(--danger); }
+.update-download-failed .update-download-track:indeterminate { animation: none; background: var(--surface-muted); }
+@keyframes update-download-wait { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .update-download-track { animation: none !important; } .update-download-track::-webkit-progress-value { transition: none; } }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 68px; padding: 13px 22px; border-bottom: 1px solid var(--line); }
+.setting-row:last-child { border-bottom: 0; }
+.setting-row span { display: flex; flex-direction: column; }
+.setting-row strong { color: var(--text); font-size: 13px; font-weight: 550; }
+.setting-row small { margin-top: 3px; color: var(--text-muted); font-size: 11px; }
+.setting-row input[type=checkbox] { width: 35px; height: 20px; accent-color: var(--blue); }
+.shortcut-list { padding: 20px 22px; }
+.shortcut-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.shortcut-list-heading h3 { margin-bottom: 10px; }
+.shortcut-list h3 { margin: 0 0 10px; color: var(--text-faint); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.shortcut-list div { display: flex; align-items: center; justify-content: space-between; min-height: 34px; color: var(--text-muted); font-size: 12px; }
+.shortcut-editor-card { grid-column: 1 / -1; }
+.shortcut-editor-list { display: grid; gap: 8px; padding: 18px 22px 22px; }
+.shortcut-editor-row { display: grid; grid-template-columns: minmax(0, 1fr) 190px 24px; align-items: center; gap: 12px; min-height: 42px; }
+.shortcut-editor-row span { display: grid; gap: 2px; }
+.shortcut-editor-row strong { color: var(--text); font-size: 12px; font-weight: 600; }
+.shortcut-editor-row small, .shortcut-editor-empty { color: var(--text-faint); font-size: 11px; }
+.shortcut-editor-row input[type='text'], .shortcut-editor-row input:not([type]) { height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-muted); color: var(--text); }
+.shortcut-editor-empty { margin: 0; padding: 0 22px 22px; }
+.toast { position: fixed; right: 28px; bottom: 24px; display: flex; align-items: center; gap: 8px; padding: 11px 15px; border: 1px solid #b8d7c4; border-radius: 5px; background: #eff8f2; color: #276241; box-shadow: var(--shadow); font-size: 12px; }
+.import-progress-dialog { position: fixed; z-index: 20; top: 82px; right: 28px; width: min(330px, calc(100vw - 32px)); padding: 15px 16px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); box-shadow: var(--shadow); color: var(--text); }
+.import-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.import-progress-head span { color: var(--blue); font-weight: 650; }
+.import-progress-track { height: 6px; margin-top: 12px; overflow: hidden; border-radius: 6px; background: var(--surface-muted); }
+.import-progress-track span { display: block; height: 100%; border-radius: inherit; background: var(--blue); transition: width .18s ease; }
+.import-progress-dialog p { margin: 9px 0 12px; color: var(--text-muted); font-size: 12px; }
+.import-progress-dialog button { min-height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--text-muted); font-size: 12px; }
+.import-progress-dialog button:hover { background: var(--surface-muted); color: var(--text); }
+.dark .toast { background: #203b2c; color: #a9e3be; border-color: #396448; }
+@media (max-width: 900px) { .side-rail { width: 72px; flex-basis: 72px; padding-inline: 12px; } .side-rail .brand > div:last-child, .main-nav span, .main-nav em, .shortcut-hint { display: none; } .main-nav button { justify-content: center; padding-inline: 0; } .page { padding-inline: 24px; } .reader-paper { padding-inline: 52px; } .chapter-sidebar { width: 210px; flex-basis: 210px; } }
+@media (max-width: 640px) { .top-bar { padding: 0 16px; } .breadcrumbs > span, .breadcrumbs > svg { display: none; } .page { padding: 34px 16px 50px; } .page-heading { align-items: start; flex-direction: column; } .summary-strip { gap: 15px; flex-wrap: wrap; margin-top: 34px; } .summary-note { width: 100%; margin-left: 0; } .library-toolbar { align-items: stretch; flex-direction: column; } .toolbar-right { justify-content: space-between; } .book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .book-cover { min-height: 190px; padding: 14px; } .book-cover strong { font-size: 20px; } .book-meta { padding-inline: 11px; } .book-progress { padding-inline: 11px; } .reader-toolbar { padding-inline: 13px; } .reader-title { display: none; } .chapter-sidebar { display: none; } .reader-scroll { padding: 18px 10px 50px; } .reader-paper { padding: 42px 25px 60px; } .settings-grid { grid-template-columns: 1fr; margin-top: 30px; } }
