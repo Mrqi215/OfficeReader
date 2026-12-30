@@ -1,6 +1,6 @@
 [package]
 name = "office-reader"
-version = "0.0.1"
+version = "0.0.2"
 description = "Office Reader desktop shell"
 authors = ["Office Reader"]
 edition = "2021"
