@@ -610,6 +610,59 @@ mod tests {
     use chrono::Utc;
     use rusqlite::Connection;
 
+    fn deletion_fixture() -> Connection {
+        let connection = Connection::open_in_memory().expect("db");
+        migrate(&connection).expect("migrate");
+        connection.execute_batch(
+            "INSERT INTO books (id,title,source_type,source_path,created_at,updated_at) VALUES ('book','测试书','txt','book.txt','now','now');
+             INSERT INTO chapters (id,book_id,chapter_index,title,content,start_offset,end_offset) VALUES ('chapter','book',0,'第一章','删除回归关键词',0,7);
+             INSERT INTO reading_positions (book_id,chapter_id,updated_at) VALUES ('book','chapter','now');
+             INSERT INTO favorites (book_id,created_at) VALUES ('book','now');
+             INSERT INTO notes (id,book_id,chapter_id,content,created_at,updated_at) VALUES ('note','book','chapter','笔记','now','now');
+             INSERT INTO tags (id,name,created_at) VALUES ('tag','待读','now');
+             INSERT INTO book_tags (book_id,tag_id) VALUES ('book','tag');"
+        ).expect("seed library");
+        migrate(&connection).expect("index chapters");
+        connection
+    }
+
+    #[test]
+    fn deletes_book_with_progress_annotations_and_search_index() {
+        let connection = deletion_fixture();
+        super::delete_book(&connection, "book").expect("delete");
+        for table in [
+            "books",
+            "chapters",
+            "reading_positions",
+            "favorites",
+            "notes",
+            "book_tags",
+            "chapter_search",
+        ] {
+            let count: i64 = connection
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .expect("count");
+            assert_eq!(count, 0, "orphaned rows in {table}");
+        }
+    }
+
+    #[test]
+    fn failed_book_delete_preserves_search_index_and_content() {
+        let connection = deletion_fixture();
+        connection.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON books BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;").expect("trigger");
+        assert!(super::delete_book(&connection, "book").is_err());
+        assert!(get_book(&connection, "book").expect("book").is_some());
+        assert_eq!(
+            search_books(&connection, "删除回归关键词", 10)
+                .expect("search")
+                .len(),
+            1
+        );
+        assert_eq!(list_notes(&connection, "book").expect("notes").len(), 1);
+    }
+
     #[test]
     fn indexes_chapter_text_for_full_text_search() {
         let connection = Connection::open_in_memory().expect("db");

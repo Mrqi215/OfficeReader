@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+const output = '.cache-tools/v0.0.2'
+await mkdir(output, { recursive: true })
+const server = await createServer({ server: { host: '127.0.0.1', port: 1431, strictPort: true }, clearScreen: false })
+let browser
+try {
+  await server.listen()
+  browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE, args: ['--no-sandbox'] })
+  const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, reducedMotion: 'reduce' })
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('dialog', (dialog) => dialog.accept())
+  const idle = async () => {
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.waitForFunction(() => !document.querySelector('.action-loading-indicator, .excel-loading'))
+  }
+  const capture = async (name) => {
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.screenshot({ path: `${output}/${name}.png` })
+  }
+  const noPageOverflow = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await page.goto('http://127.0.0.1:1431')
+  await page.locator('.book-card').first().waitFor()
+  assert.equal(await page.locator('.book-card').count(), 2)
+  const toggle = page.getByRole('button', { name: '收起侧栏', exact: true })
+  assert.equal(await toggle.evaluate((element) => Boolean(element.closest('.brand')) && element.getBoundingClientRect().top < 80), true)
+  assert.equal(await page.locator('.rail-footer .rail-toggle').count(), 0)
+  await toggle.click()
+  await page.waitForFunction(() => document.querySelector('.side-rail')?.clientWidth === 72)
+  await capture('sidebar-collapsed')
+  await page.getByRole('button', { name: '展开侧栏', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('.side-rail')?.clientWidth === 232)
+  await capture('library-desktop')
+
+  // Favorites and text search must use the same scope.
+  await page.locator('.book-card').first().getByRole('button', { name: '加入收藏' }).click()
+  await idle()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
+  await page.getByRole('searchbox', { name: '搜索书名、作者或正文' }).fill('夜航')
+  await page.waitForFunction(() => document.querySelector('.library-search-meta')?.textContent?.includes('0 条结果'))
+  assert.equal(await page.locator('.book-card, .library-search-result').count(), 0)
+  await page.getByRole('searchbox', { name: '搜索书名、作者或正文' }).fill('纸')
+  await page.locator('.library-search-results .reader-search-result').first().waitFor()
+  assert.equal(await page.locator('.library-search-results .reader-search-result').count(), 2)
+  await capture('library-search')
+  await page.getByRole('button', { name: '清除搜索', exact: true }).click()
+  await page.getByRole('button', { name: '清除筛选', exact: true }).click()
+  await page.getByRole('button', { name: '列表视图' }).click()
+  assert.equal(await page.locator('.book-grid.book-list').count(), 1)
+
+  // Both modal entry and exit must preserve keyboard focus.
+  await page.getByRole('button', { name: '书源搜索', exact: true }).click()
+  await page.getByRole('textbox', { name: '搜索在线书名或作者' }).waitFor()
+  assert.equal(await page.getByRole('textbox', { name: '搜索在线书名或作者' }).evaluate((element) => element === document.activeElement), true)
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('.source-panel').count(), 0)
+  assert.equal(await page.getByRole('button', { name: '书源搜索', exact: true }).evaluate((element) => element === document.activeElement), true)
+
+  await page.getByRole('button', { name: '阅读设置', exact: true }).click()
+  await page.getByRole('heading', { name: '阅读设置', exact: true }).waitFor()
+  await capture('settings-desktop')
+  await page.getByLabel('Word 正文字号').selectOption('large')
+  await page.getByLabel('默认阅读模式').selectOption('word')
+  await page.getByRole('switch', { name: /自动保存进度/ }).uncheck()
+  await page.getByLabel('颜色主题').selectOption('dark')
+  await capture('settings-dark')
+  await page.setViewportSize({ width: 640, height: 480 })
+  await noPageOverflow()
+  await capture('settings-small')
+  await page.getByRole('button', { name: '我的书库', exact: true }).click()
+  await page.locator('.book-open').first().click()
+  await page.locator('.word-page').waitFor()
+  await idle()
+  if (await page.getByRole('button', { name: '关闭章节目录' }).isVisible()) await page.getByRole('button', { name: '关闭章节目录' }).click()
+  assert.equal(await page.locator('.word-ribbon').evaluate((element) => element.clientHeight < 60), true)
+  assert.equal(await page.locator('.word-workspace').evaluate((element) => element.clientHeight > 200), true)
+  assert.equal(await page.locator('.reading-content').evaluate((element) => getComputedStyle(element).fontSize), '21px')
+  await capture('word-small-dark')
+  await page.getByRole('button', { name: '下一章', exact: true }).click()
+  await page.getByRole('heading', { name: /第二章/ }).waitFor()
+  await page.getByRole('button', { name: '目录', exact: true }).click()
+  await page.getByRole('textbox', { name: '筛选章节' }).fill('第一章')
+  assert.equal(await page.locator('.chapter-list button').count(), 1)
+  await page.locator('.chapter-list button').click()
+  await page.getByRole('button', { name: '关闭章节目录' }).click()
+  await page.keyboard.press('Control+f')
+  await page.getByRole('textbox', { name: '检索关键词' }).fill('纸')
+  await page.getByRole('button', { name: '检索', exact: true }).click()
+  await page.locator('.reader-search-result').first().waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('.reader-search-panel').count(), 0)
+  await page.getByRole('button', { name: 'Excel', exact: true }).click()
+  await page.locator('.excel-cell.has-text').first().waitFor()
+  await idle()
+  assert.equal(await page.locator('.excel-cell.has-text').first().evaluate((element) => element.clientWidth <= innerWidth - 34), true)
+  await page.getByRole('button', { name: '增大字号', exact: true }).click()
+  await idle()
+  assert.equal(await page.getByRole('combobox', { name: '字号', exact: true }).inputValue(), '13')
+  await capture('excel-small')
+  await noPageOverflow()
+  await page.getByTitle('返回书库', { exact: true }).click()
+
+  // Import, long-chapter virtualization and reading position restoration.
+  const text = '第一章 长章节\n' + Array.from({ length: 1800 }, (_, i) => `这是第${i + 1}段回归检查文字。页面在窄窗口下也应完整显示。`).join('\n\n') + '\n第二章 结束\n最后一段。'
+  await page.locator('input[type=file][accept*=".txt"]').setInputFiles({ name: '阅读回归.txt', mimeType: 'text/plain', buffer: Buffer.from(text) })
+  await page.locator('.excel-cell.has-text').first().waitFor()
+  await idle()
+  // Reflow must preserve unsaved Excel position, including a resize during row generation.
+  const excelRatio = () => page.locator('.excel-workspace').evaluate((element) => element.scrollTop / (element.scrollHeight - element.clientHeight))
+  await page.locator('.excel-workspace').evaluate((element) => { element.scrollTop = (element.scrollHeight - element.clientHeight) * .61 })
+  await page.waitForFunction(() => document.querySelector('.excel-row[aria-rowindex]')?.getAttribute('aria-rowindex') > 100)
+  const beforeReflow = await excelRatio()
+  await page.setViewportSize({ width: 960, height: 700 })
+  await page.setViewportSize({ width: 720, height: 540 })
+  await idle()
+  const resizedRatio = await excelRatio()
+  assert.ok(Math.abs(resizedRatio - beforeReflow) < .005, `Resize lost unsaved Excel position: ${beforeReflow} → ${resizedRatio}`)
+  await page.getByRole('combobox', { name: '字号', exact: true }).selectOption('24')
+  await idle()
+  const fontRatio = await excelRatio()
+  assert.ok(Math.abs(fontRatio - beforeReflow) < .005, `Font change lost unsaved Excel position: ${beforeReflow} → ${fontRatio}`)
+  assert.equal(await page.locator('.excel-cell.has-text').first().evaluate((element) => element.clientWidth <= innerWidth - 34), true)
+  await capture('excel-reflow-position')
+  await page.getByTitle('返回书库', { exact: true }).click()
+  await page.getByRole('button', { name: /继续阅读《阅读回归》/ }).click()
+  await idle()
+  assert.ok(Math.abs(await excelRatio() - beforeReflow) < .005, 'Reopening Excel lost saved position')
+  await page.setViewportSize({ width: 640, height: 480 })
+  await idle()
+  await page.getByRole('button', { name: 'Word', exact: true }).click()
+  await page.locator('.word-page').waitFor()
+  await idle()
+  await page.locator('.word-workspace').evaluate((element) => { element.scrollTop = element.scrollHeight * .45 })
+  await page.waitForFunction(() => document.querySelector('.word-virtual-spacer')?.clientHeight > 0)
+  assert.equal(await page.locator('.reading-content > p:not(.chapter-kicker)').count() < 100, true)
+  const savedTop = await page.locator('.word-workspace').evaluate((element) => element.scrollTop)
+  await page.getByRole('button', { name: '‹ 书库', exact: true }).click()
+  await page.getByRole('button', { name: /继续阅读《阅读回归》/ }).click()
+  await page.locator('.word-page').waitFor()
+  await idle()
+  await page.waitForFunction((expected) => Math.abs((document.querySelector('.word-workspace')?.scrollTop ?? 0) - expected) < 100, savedTop)
+  await capture('word-long-chapter')
+  await page.getByRole('button', { name: '‹ 书库', exact: true }).click()
+  await page.locator('.book-card').filter({ hasText: '阅读回归' }).getByTitle('更多操作').click()
+  await page.locator('.book-card').filter({ hasText: '阅读回归' }).getByRole('button', { name: '移除书籍' }).click()
+  await idle()
+  assert.equal(await page.locator('.book-card').count(), 2)
+
+  // A deliberately empty library must remain empty across reloads.
+  await page.evaluate(() => localStorage.setItem('office-reader.books.v1', '[]'))
+  await page.reload()
+  await page.getByRole('heading', { name: '书库还是空的' }).waitFor()
+  assert.equal(await page.locator('.book-card').count(), 0)
+  await capture('library-empty')
+
+  console.log('PASS: interactive UI, import, position restoration, Excel reflow and empty library')
+
+  // Exercise real composables with controlled delayed I/O, inside a mounted component.
+  const regressionResults = await page.evaluate(async () => {
+    const transformed = await (await fetch('/src/composables/useLibrarySearch.ts')).text()
+    const vueSpecifier = transformed.match(/from "([^"]*vue\.js[^"]*)"/)[1]
+    const { createApp, h, ref, nextTick, watch } = await import(vueSpecifier)
+    const { useLibrarySearch } = await import('/src/composables/useLibrarySearch.ts')
+    const { useReaderSearch } = await import('/src/composables/useReaderSearch.ts')
+    const host = document.createElement('div')
+    document.body.append(host)
+    const chapter = { id: 'chapter', index: 0, title: '章节', content: 'old new', startOffset: 0, endOffset: 7 }
+    const book = { id: 'book', title: '测试', author: '测试作者', chapters: [chapter] }
+    let library, reader, query, books, finishLoad, enteredLoad, readerFinish
+    const started = new Promise((resolve) => { enteredLoad = resolve })
+    const delayed = new Promise((resolve) => { finishLoad = resolve })
+    const readerDelay = new Promise((resolve) => { readerFinish = resolve })
+    let loads = 0
+    const app = createApp({
+      setup() {
+        query = ref('')
+        books = ref([book])
+        library = useLibrarySearch({ query, books, filtered: ref(false), openBook: async () => {}, showToast: () => {}, readerScroll: ref(null), syncExcelViewport: () => {}, selectedChapterIndex: ref(0), ensureChapterContent: async () => { if (++loads === 1) { enteredLoad(); await delayed } } })
+        reader = useReaderSearch({ selectedBook: ref(book), readerScroll: ref(null), readerSearchInput: ref(null), selectChapter: () => {}, ensureChapterContent: () => readerDelay })
+        return () => h('div')
+      },
+    })
+    app.mount(host)
+    query.value = 'old'
+    await Promise.race([started, new Promise((_, reject) => setTimeout(() => reject(new Error('Delayed search did not start')), 5000))])
+    query.value = 'new'
+    finishLoad()
+    await nextTick()
+    await Promise.resolve()
+    const staleLibraryDiscarded = library.results.value.length === 0 && library.loading.value
+    query.value = ''
+    reader.query.value = 'old'
+    const pending = reader.search()
+    reader.close()
+    readerFinish()
+    await pending
+    const closedReaderDiscarded = reader.results.value.length === 0 && !reader.loading.value && !reader.open.value
+    const previousLoads = loads
+    books.value = Array.from({ length: 31 }, (_, index) => ({ ...book, id: `book-${index}` }))
+    const completed = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Search result limit test timed out')), 5000)
+      const stop = watch(library.loading, (value) => { if (!value) { clearTimeout(timeout); stop(); resolve() } })
+    })
+    query.value = 'new'
+    await completed
+    const searchStopsAtLimit = library.results.value.length === 30 && loads - previousLoads === 30
+    app.unmount()
+    host.remove()
+
+    const { saveBookContent, loadChapterContent } = await import('/src/data/reader.ts')
+    await saveBookContent({ id: 'cache-test', chapters: [{ ...chapter, id: 'first', content: '已缓存正文' }] })
+    await saveBookContent({ id: 'cache-test', chapters: [{ ...chapter, id: 'second', content: '后续章节' }] })
+    const partialCachePreserved = await loadChapterContent('cache-test', 'first') === '已缓存正文'
+
+    const { default: AnnotationPanel } = await import('/src/components/AnnotationPanel.vue')
+    const noteHost = document.createElement('div')
+    document.body.append(noteHost)
+    const noteApp = createApp(AnnotationPanel, { book, tags: [], notes: [], favorite: false,
+      saveNote: async () => { throw new Error('模拟保存失败') }, saveTags: async () => {},
+    })
+    noteApp.mount(noteHost)
+    const textarea = noteHost.querySelector('textarea')
+    textarea.value = '不能丢失的笔记草稿'
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    ;[...noteHost.querySelectorAll('button')].find((button) => button.textContent === '保存笔记').click()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    const failedNoteDraftPreserved = textarea.value === '不能丢失的笔记草稿' && noteHost.querySelector('[role=alert]')?.textContent === '模拟保存失败'
+    noteApp.unmount()
+    noteHost.remove()
+    return { staleLibraryDiscarded, closedReaderDiscarded, searchStopsAtLimit, partialCachePreserved, failedNoteDraftPreserved }
+  })
+  assert.deepEqual(regressionResults, { staleLibraryDiscarded: true, closedReaderDiscarded: true, searchStopsAtLimit: true, partialCachePreserved: true, failedNoteDraftPreserved: true })
+  assert.deepEqual(errors, [])
+  console.log('PASS: library filters/search, modal focus, settings, narrow Word/Excel, typography, chapter navigation, import/delete, virtualization, progress restoration, empty-library persistence, stale-request cancellation, search result limit, partial chapter caching and failed-note draft recovery; no browser exceptions.')
+} finally {
+  await browser?.close()
+  await server.close()
+}

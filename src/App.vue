@@ -5,6 +5,10 @@ import WindowControls from './components/WindowControls.vue'
 import WindowResizeHandles from './components/WindowResizeHandles.vue'
 import UpdateSettings from './components/UpdateSettings.vue'
 import ChapterDirectory from './components/ChapterDirectory.vue'
+import LibraryToolbar from './components/LibraryToolbar.vue'
+import BookCard from './components/BookCard.vue'
+import SourceBrowser from './components/SourceBrowser.vue'
+import ReaderPreferences from './components/ReaderPreferences.vue'
 import { useActionLoading } from './composables/useActionLoading'
 import AnnotationPanel from './components/AnnotationPanel.vue'
 import { useImporter } from './composables/useImporter'
@@ -14,16 +18,14 @@ import { useReaderSearch } from './composables/useReaderSearch'
 import { useReaderLocator } from './composables/useReaderLocator'
 import { createNoteAnchor } from './composables/useNoteAnchor'
 import { version } from '../package.json'
+import { useWordLayout } from './composables/useWordLayout'
 import { useNoteNavigation } from './composables/useNoteNavigation'
-import { Book, ReaderMode, ReaderSettings, deleteBookContent, loadBooks, loadChapterContent, loadProgress, loadSettings, makeBook, progressFor, saveBookContent, saveBooks, saveProgress, saveSettings, now, ReadingPosition } from './data/reader'
+import { Book, ReaderMode, ReaderSettings, deleteBookContent, loadBooks, loadChapterContent, loadProgress, loadSettings, progressFor, saveBookContent, saveBooks, saveProgress, saveSettings, now, ReadingPosition } from './data/reader'
 import { splitReadableLine } from './data/excelLayout'
 import { invokeCommand, isTauriRuntime } from './data/tauri'
-import type { NoteAnchor, RuntimeBook, RuntimeChapter, RuntimeChapterSummary } from './data/tauri'
+import type { NoteAnchor, RuntimeBook, RuntimeChapter, RuntimeChapterSummary, SourceSearchBook, ShortcutDefinition } from './data/tauri'
 type View = 'library' | 'reader' | 'settings' | 'about'
 type VisibleExcelRow = { index: number; text: string }
-type SourceSearchBook = { id: string; title: string; author: string; cover_url?: string; intro: string; words?: string }
-type SourceCatalogEntry = { name: string; url: string; group: string; supported: boolean; reason: string }
-type ShortcutDefinition = { action: string; shortcut: string; enabled: boolean }
 type ImportEvent = { import_id: string; progress: number; message: string }
 const books = ref<Book[]>(loadBooks())
 const progress = ref<ReadingPosition[]>(loadProgress())
@@ -31,13 +33,6 @@ const settings = ref<ReaderSettings>(loadSettings())
 const shortcuts = ref<ShortcutDefinition[]>([])
 const view = ref<View>('library')
 const sourceOpen = ref(false)
-const sourceQuery = ref('')
-const sourceResults = ref<SourceSearchBook[]>([])
-const sourcePage = ref(1)
-const sourceHasMore = ref(false)
-const sourceLoading = ref(false)
-const sourceCatalog = ref<SourceCatalogEntry[]>([])
-const sourceError = ref('')
 const selectedBookId = ref<string | null>(null)
 const selectedChapterIndex = ref(0)
 const query = ref('')
@@ -46,15 +41,16 @@ const favoriteOnly = ref(false)
 const tagFilter = ref('')
 const libraryView = ref<'grid' | 'list'>('grid')
 const compactSidebar = ref(false)
-const chapterDirectoryOpen = ref(true)
+const chapterDirectoryOpen = ref(window.innerWidth > 900)
 const scrollPercent = ref(0)
 const { actionLoading, actionLoadingLabel, withActionLoading } = useActionLoading()
 const excelSelectedRow = ref(0)
 const excelSelectedColumn = ref('A')
 const excelColumns = Array.from({ length: 26 }, (_, index) => String.fromCharCode(65 + index))
 const excelFonts = ['宋体', '微软雅黑', '等线', '黑体', '楷体']
-const excelFontSizes = [10, 11, 12, 14, 16, 18, 20, 24]
-const excelContentColumnWidth = 840
+const excelFontSizes = Array.from({ length: 15 }, (_, index) => index + 10)
+const excelViewportWidth = shallowRef(900)
+const excelContentColumnWidth = computed(() => Math.max(280, Math.min(840, excelViewportWidth.value - 34)))
 const excelDisplayRows = shallowRef<string[]>([])
 const excelTotalRows = shallowRef(32)
 const excelLoading = shallowRef(false)
@@ -63,30 +59,7 @@ const chapterLoading = ref(false)
 const chapterLoadError = ref('')
 const excelScrollTop = shallowRef(0)
 const excelViewportHeight = shallowRef(0)
-const wordScrollTop = shallowRef(0)
-const wordViewportHeight = shallowRef(0)
-const wordOverscan = 8
-const wordLineHeight = computed(() => Math.max(25, Math.round(Number(settings.value.excelFontSize || 18) * 1.85)))
-const wordParagraphHeights = computed(() => paragraphs.value.map((paragraph) => Math.max(72, Math.ceil(paragraph.length / 42) * wordLineHeight.value + 24)))
-const wordParagraphPrefix = computed(() => {
-  const prefix = [0]
-  for (const height of wordParagraphHeights.value) prefix.push(prefix[prefix.length - 1] + height)
-  return prefix
-})
-const wordVirtualRange = computed(() => {
-  const bodyTop = Math.max(0, wordScrollTop.value - 190)
-  const prefix = wordParagraphPrefix.value
-  let start = 0
-  while (start < paragraphs.value.length && prefix[start + 1] < bodyTop) start += 1
-  let end = start
-  const bodyBottom = bodyTop + Math.max(360, wordViewportHeight.value)
-  while (end < paragraphs.value.length && prefix[end] < bodyBottom) end += 1
-  return { start: Math.max(0, start - wordOverscan), end: Math.min(paragraphs.value.length, end + wordOverscan) }
-})
-const wordVisibleParagraphs = computed(() => paragraphs.value.slice(wordVirtualRange.value.start, wordVirtualRange.value.end).map((text, offset) => ({ index: wordVirtualRange.value.start + offset, text })))
-const wordTopSpacer = computed(() => wordParagraphPrefix.value[wordVirtualRange.value.start] ?? 0)
-const wordBottomSpacer = computed(() => (wordParagraphPrefix.value[paragraphs.value.length] ?? 0) - (wordParagraphPrefix.value[wordVirtualRange.value.end] ?? 0))
-const excelReadingFontSize = computed(() => Math.max(13, Number(settings.value.excelFontSize || 12)))
+const excelReadingFontSize = computed(() => Math.max(10, Number(settings.value.excelFontSize || 12)))
 const excelRowHeight = computed(() => Math.max(42, Math.round(excelReadingFontSize.value * 2.2 + 14)))
 const excelHeaderHeight = 20
 const excelOverscan = 8
@@ -103,29 +76,30 @@ const selectedQuote = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let unlistenTray: (() => void) | undefined
-let unlistenImport: (() => void) | undefined
 let excelLoadVersion = 0
+let excelRestorePercent = 0
 let chapterLoadVersion = 0
 const selectedBook = computed(() => books.value.find((book) => book.id === selectedBookId.value) ?? null)
 const currentChapter = computed(() => selectedBook.value?.chapters[selectedChapterIndex.value] ?? null)
 const selectedAnchor = computed(() => currentChapter.value && selectedQuote.value ? createNoteAnchor(currentChapter.value.content, selectedQuote.value) : null)
-const paragraphs = computed(() => currentChapter.value?.content.split(/\n\s*\n/).map((text) => text.trim()).filter(Boolean) ?? [])
+const {
+  paragraphs, paragraphHeights: wordParagraphHeights, paragraphPrefix: wordParagraphPrefix,
+  visibleParagraphs: wordVisibleParagraphs, topSpacer: wordTopSpacer, bottomSpacer: wordBottomSpacer,
+  syncViewport: syncWordViewport,
+} = useWordLayout({ chapter: currentChapter, fontScale: computed(() => settings.value.fontScale), readerScroll })
 const currentBookPercent = computed(() => {
   if (!selectedBook.value || !selectedBook.value.chapters.length) return 0
   return Math.min(100, Math.round(((selectedChapterIndex.value + scrollPercent.value / 100) / selectedBook.value.chapters.length) * 100))
 })
+const scopedBooks = computed(() => books.value.filter((book) =>
+  (!favoriteOnly.value || annotations.isFavorite(book.id)) && (!tagFilter.value || annotations.tagsFor(book.id).includes(tagFilter.value))))
 const filteredBooks = computed(() => {
-  const needle = query.value.trim().toLowerCase()
-  const result = books.value.filter((book) => {
-    const matchesText = !needle || (book.title + ' ' + book.author).toLowerCase().includes(needle)
-    const matchesFavorite = !favoriteOnly.value || annotations.isFavorite(book.id)
-    const matchesTag = !tagFilter.value || annotations.tagsFor(book.id).includes(tagFilter.value)
-    return matchesText && matchesFavorite && matchesTag
-  })
+  const needle = query.value.trim().toLocaleLowerCase()
+  const result = scopedBooks.value.filter((book) => !needle || (book.title + ' ' + book.author).toLocaleLowerCase().includes(needle))
   return [...result].sort((a, b) => sortBy.value === 'title' ? a.title.localeCompare(b.title, 'zh-CN') : b.lastOpenedAt.localeCompare(a.lastOpenedAt))
 })
+const filtersActive = computed(() => favoriteOnly.value || Boolean(tagFilter.value))
 const availableTags = computed(() => [...new Set(Object.values(annotations.tagsByBook.value).flat())].sort((a, b) => a.localeCompare(b, 'zh-CN')))
-const totalChapters = computed(() => books.value.reduce((sum, book) => sum + book.chapters.length, 0))
 const modeLabel = computed(() => settings.value.readerMode === 'word' ? 'Word 阅读' : 'Excel 阅读')
 const excelFormula = computed(() => excelSelectedColumn.value === 'A' ? getExcelRowText(excelSelectedRow.value) : '')
 const excelVisibleRows = computed(() => {
@@ -168,20 +142,25 @@ function syncExcelViewport() {
   if (!readerScroll.value) return
   excelScrollTop.value = readerScroll.value.scrollTop
   excelViewportHeight.value = readerScroll.value.clientHeight
+  excelViewportWidth.value = readerScroll.value.clientWidth
 }
 
 function nextFrame() {
   return new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
 }
 
-async function loadExcelRows(chapter: Book['chapters'][number]) {
+async function loadExcelRows(chapter: Book['chapters'][number], restorePercent?: number) {
   const version = ++excelLoadVersion
+  const saved = selectedBook.value && progressFor(progress.value, selectedBook.value.id, chapter.id)
+  excelRestorePercent = restorePercent ?? (saved ? saved.charOffset / Math.max(1, chapter.content.length) * 100 : 0)
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = undefined }
   excelLoading.value = true
   excelLoadPercent.value = 0
   excelDisplayRows.value = []
   excelTotalRows.value = 32
 
   await nextTick()
+  if (version !== excelLoadVersion) return
   if (readerScroll.value) readerScroll.value.scrollTop = 0
   syncExcelViewport()
   await nextFrame()
@@ -189,7 +168,7 @@ async function loadExcelRows(chapter: Book['chapters'][number]) {
 
   const text = chapter.content
   const sourceLines = text.replace(/\r\n?/g, '\n').split('\n')
-  const charsPerExcelRow = Math.max(30, Math.floor(excelContentColumnWidth / (excelReadingFontSize.value * 1.12)))
+  const charsPerExcelRow = Math.max(8, Math.floor(excelContentColumnWidth.value / (excelReadingFontSize.value * 1.12)))
   const displayRows: string[] = []
 
   for (let lineIndex = 0; lineIndex < sourceLines.length; lineIndex += 1) {
@@ -211,10 +190,15 @@ async function loadExcelRows(chapter: Book['chapters'][number]) {
   excelDisplayRows.value = displayRows
   excelTotalRows.value = Math.max(32, displayRows.length + 11)
   excelLoadPercent.value = 100
-  excelLoading.value = false
   await nextTick()
+  // Let the virtual grid lay out before restoring its scroll range.
+  await nextFrame()
+  if (version !== excelLoadVersion) return
+  const viewport = readerScroll.value
+  if (viewport) viewport.scrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight) * excelRestorePercent / 100
+  scrollPercent.value = excelRestorePercent
   syncExcelViewport()
-  if (readerScroll.value?.scrollTop === 0) updateScrollFromProgress()
+  excelLoading.value = false
 }
 
 function showToast(message: string) {
@@ -289,21 +273,12 @@ async function renameBook(book: Book) {
   })
 }
 
-function shortcutLabel(action: string) {
-  if (action === 'toggle-window') return '老板键：显示 / 隐藏窗口'
-  if (action === 'toggle-compact') return '切换紧凑阅读'
-  if (action === 'search-book') return '检索本书'
-  if (action === 'mode-word') return '切换 Word 模式'
-  if (action === 'mode-excel') return '切换 Excel 模式'
-  return action
-}
-
 async function saveShortcut(shortcut: ShortcutDefinition) {
   if (!isTauriRuntime()) {
     showToast('快捷键修改需要桌面版运行时')
     return
   }
-  await withActionLoading('保存快捷键', async () => {
+  return withActionLoading('保存快捷键', async () => {
     try {
       const updated = await invokeCommand<ShortcutDefinition>('update_shortcut', { shortcut })
       if (updated) {
@@ -311,6 +286,7 @@ async function saveShortcut(shortcut: ShortcutDefinition) {
         if (index >= 0) shortcuts.value.splice(index, 1, updated)
         else shortcuts.value.push(updated)
         showToast('快捷键已更新')
+        return updated
       }
     } catch (error) {
       showToast(error instanceof Error ? error.message : '快捷键更新失败')
@@ -344,7 +320,7 @@ async function openBook(book: Book) {
 }
 
 function goToLibrary() {
-  saveCurrentProgress()
+  void saveCurrentProgress().catch(() => showToast('阅读进度保存失败，请重试'))
   closeReaderSearch()
   view.value = 'library'
 }
@@ -375,7 +351,7 @@ async function changeMode(mode: ReaderMode) {
 
 function selectChapter(index: number) {
   if (!selectedBook.value) return
-  saveCurrentProgress()
+  void saveCurrentProgress().catch(() => showToast('阅读进度保存失败，请重试'))
   selectedChapterIndex.value = Math.max(0, Math.min(index, selectedBook.value.chapters.length - 1))
   scrollPercent.value = 0
   excelSelectedRow.value = 0
@@ -393,7 +369,13 @@ function moveChapter(offset: number) {
 }
 
 async function saveCurrentProgress() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = undefined }
   if (!selectedBook.value || !currentChapter.value) return
+  const viewport = readerScroll.value
+  if (viewport && view.value === 'reader') {
+    const range = viewport.scrollHeight - viewport.clientHeight
+    scrollPercent.value = range > 0 ? viewport.scrollTop / range * 100 : 0
+  }
   const percent = currentBookPercent.value
   selectedBook.value.currentPercent = percent
   selectedBook.value.updatedAt = now()
@@ -418,22 +400,22 @@ async function saveCurrentProgress() {
 }
 
 function onReaderScroll(event: Event) {
+  if (chapterLoading.value || excelLoading.value) return
   const target = event.target as HTMLElement
   if (settings.value.readerMode === 'excel') {
     excelScrollTop.value = target.scrollTop
     excelViewportHeight.value = target.clientHeight
   }
   const max = target.scrollHeight - target.clientHeight
-  wordScrollTop.value = target.scrollTop
-  wordViewportHeight.value = target.clientHeight
-  scrollPercent.value = max > 0 ? Math.min(100, Math.round((target.scrollTop / max) * 100)) : 0
+  syncWordViewport(target)
+  scrollPercent.value = max > 0 ? Math.min(100, (target.scrollTop / max) * 100) : 0
   if (settings.value.readerMode === 'excel' && excelTotalRows.value) {
     const firstVisibleRow = Math.floor(Math.max(0, target.scrollTop - excelHeaderHeight) / excelRowHeight.value)
     excelSelectedRow.value = Math.min(excelTotalRows.value - 1, firstVisibleRow)
   }
   if (settings.value.autoSave) {
     if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(saveCurrentProgress, 500)
+    saveTimer = setTimeout(() => { void saveCurrentProgress().catch(() => showToast('阅读进度保存失败，请重试')) }, 500)
   }
 }
 
@@ -452,42 +434,8 @@ function adjustExcelFontSize(delta: number) {
   settings.value.excelFontSize = Math.min(24, Math.max(10, current + delta))
 }
 
-async function openSourceBrowser() {
-  view.value = 'library'
+function openSourceBrowser() {
   sourceOpen.value = true
-  sourceError.value = ''
-  if (!sourceCatalog.value.length && isTauriRuntime()) {
-    await withActionLoading('加载书源', async () => {
-      sourceCatalog.value = await invokeCommand<SourceCatalogEntry[]>('source_catalog') ?? []
-    })
-  }
-}
-
-async function searchSources() {
-  return searchSourcesPage(1)
-}
-
-async function searchSourcesPage(page = 1) {
-  const needle = sourceQuery.value.trim()
-  if (!needle) { sourceResults.value = []; sourcePage.value = 1; sourceHasMore.value = false; return }
-  if (!isTauriRuntime()) { sourceError.value = '书源搜索需要桌面版运行时；浏览器预览不会发起跨域请求'; return }
-  sourceLoading.value = true
-  sourceError.value = ''
-  try {
-    await withActionLoading('搜索书源', async () => {
-      const results = await invokeCommand<SourceSearchBook[]>('source_search', { query: needle, page }) ?? []
-      if (!results.length && page > 1) {
-        sourceHasMore.value = false
-        sourceError.value = '已经是最后一页'
-        return
-      }
-      sourceResults.value = results
-      sourcePage.value = page
-      sourceHasMore.value = results.length >= 10
-      if (!sourceResults.value.length) sourceError.value = '没有找到匹配书籍'
-    })
-  } catch (error) { sourceError.value = error instanceof Error ? error.message : '搜索失败，请稍后重试' }
-  finally { sourceLoading.value = false }
 }
 
 async function addSourceBook(result: SourceSearchBook) {
@@ -546,21 +494,31 @@ async function shareCurrentChapter() {
   }
 }
 
-function deleteBook(book: Book) {
-  if (!window.confirm(`确定从书库移除《${book.title}》吗？`)) return
-  books.value = books.value.filter((entry) => entry.id !== book.id)
-  progress.value = progress.value.filter((entry) => entry.bookId !== book.id)
-  if (book.contentStorage === 'indexeddb') void deleteBookContent(book.id)
-  saveBooks(books.value); saveProgress(progress.value)
-  if (selectedBookId.value === book.id) { selectedBookId.value = null; view.value = 'library' }
-  showToast('书籍已从书库移除')
+async function deleteBook(book: Book) {
+  if (!window.confirm(`确定从书库移除《${book.title}》吗？书籍的笔记和阅读记录也会移除。`)) return
+  await withActionLoading('移除书籍', async () => {
+    try {
+      if (book.contentStorage === 'tauri') await invokeCommand('delete_book', { bookId: book.id })
+      else if (book.contentStorage === 'indexeddb') await deleteBookContent(book.id)
+      books.value = books.value.filter((entry) => entry.id !== book.id)
+      progress.value = progress.value.filter((entry) => entry.bookId !== book.id)
+      annotations.removeBook(book.id)
+      saveBooks(books.value)
+      saveProgress(progress.value)
+      if (annotationBook.value?.id === book.id) closeAnnotations()
+      if (selectedBookId.value === book.id) { selectedBookId.value = null; closeReaderSearch(); view.value = 'library' }
+      showToast('书籍已从书库移除')
+    } catch (reason) {
+      showToast(reason instanceof Error ? reason.message : '移除失败，请重试')
+    }
+  })
 }
 
 function updateScrollFromProgress() {
   if (!selectedBook.value || !currentChapter.value) return
   const saved = progressFor(progress.value, selectedBook.value.id, currentChapter.value.id)
   if (saved && readerScroll.value) {
-    nextTick(() => { readerScroll.value!.scrollTop = readerScroll.value!.scrollHeight * (saved.charOffset / Math.max(1, currentChapter.value!.content.length)) })
+    nextTick(() => { readerScroll.value!.scrollTop = Math.max(0, readerScroll.value!.scrollHeight - readerScroll.value!.clientHeight) * (saved.charOffset / Math.max(1, currentChapter.value!.content.length)) })
   }
 }
 
@@ -702,7 +660,7 @@ async function hydrateDesktopLibrary() {
       })),
     }
   }))
-  books.value = hydrated
+  books.value = [...hydrated, ...books.value.filter((book) => book.contentStorage !== 'tauri' && !runtimeIds.has(book.id))]
   saveBooks(books.value)
   saveProgress(progress.value)
   await annotations.load()
@@ -712,9 +670,10 @@ const { importing, importProgress, importMessage, activeImportId, encodingDialog
   books, progress, settings, shortcuts, importInput, backupInput, openBook, hydrateDesktopLibrary, withActionLoading, afterRestore: async () => { await annotations.load() }, showToast,
 })
 
-const { results: librarySearchResults, loading: librarySearchLoading, active: librarySearchActive, openResult: openLibrarySearchResult } = useLibrarySearch({
+const { results: librarySearchResults, loading: librarySearchLoading, active: librarySearchActive, error: librarySearchError, openResult: openLibrarySearchResult } = useLibrarySearch({
   query,
-  books,
+  books: scopedBooks,
+  filtered: filtersActive,
   openBook,
   showToast,
   readerScroll,
@@ -722,6 +681,10 @@ const { results: librarySearchResults, loading: librarySearchLoading, active: li
   selectedChapterIndex,
   ensureChapterContent,
 })
+
+const matchingBookCount = computed(() => new Set([
+  ...filteredBooks.value.map((book) => book.id), ...librarySearchResults.value.map((result) => result.book_id),
+]).size)
 
 async function ensureChapterContent(book: Book, chapter: Book['chapters'][number]) {
   if (chapter.content) return
@@ -744,7 +707,7 @@ async function ensureChapterContent(book: Book, chapter: Book['chapters'][number
     const content = await invokeCommand<string>('source_chapter_content', { bookId: book.sourceId, chapterId: sourceChapterId })
     if (!content) throw new Error('在线章节读取失败，请重试')
     chapter.content = content.replace(/\r\n?/g, '\n').trim()
-    await saveBookContent(book)
+    await saveBookContent({ id: book.id, chapters: [chapter] })
     book.contentStorage = 'indexeddb'
     saveBooks(books.value)
     return
@@ -783,7 +746,12 @@ async function prepareChapter(chapter: Book['chapters'][number], mode: ReaderMod
       if (version !== chapterLoadVersion) return
       chapterLoading.value = false
       if (mode === 'excel') await loadExcelRows(chapter)
-      else updateScrollFromProgress()
+      else {
+        await nextTick()
+        syncWordViewport()
+        await nextTick()
+        updateScrollFromProgress()
+      }
     } catch (error) {
       if (version !== chapterLoadVersion) return
       chapterLoadError.value = error instanceof Error ? error.message : '章节读取失败，请重试'
@@ -812,6 +780,19 @@ function handleShortcut(event: KeyboardEvent) {
   if (event.key === 'Escape' && settings.value.compactMode) settings.value.compactMode = false
 }
 
+let readerResizeObserver: ResizeObserver | undefined
+watch(readerScroll, (element) => {
+  readerResizeObserver?.disconnect()
+  if (!element) return
+  readerResizeObserver = new ResizeObserver(syncExcelViewport)
+  readerResizeObserver.observe(element)
+}, { flush: 'post' })
+watch([excelContentColumnWidth, excelReadingFontSize], () => {
+  if (view.value !== 'reader' || settings.value.readerMode !== 'excel' || chapterLoading.value || !currentChapter.value?.content) return
+  void loadExcelRows(currentChapter.value, excelLoading.value ? excelRestorePercent : scrollPercent.value)
+})
+onBeforeUnmount(() => readerResizeObserver?.disconnect())
+
 watch(settings, (next) => {
   saveSettings(next)
   if (isTauriRuntime()) {
@@ -822,10 +803,11 @@ watch(settings, (next) => {
     } })
   }
 }, { deep: true })
-watch([currentChapter, () => settings.value.readerMode], ([chapter, mode]) => {
+watch([currentChapter, () => settings.value.readerMode, view], ([chapter, mode]) => {
   const version = ++chapterLoadVersion
   scrollPercent.value = 0
   excelSelectedRow.value = 0
+  if (view.value !== 'reader') { excelLoadVersion += 1; excelLoading.value = false; chapterLoading.value = false; return }
   if (chapter && mode === 'excel') {
     void prepareChapter(chapter, mode, version)
     return
@@ -837,25 +819,28 @@ watch([currentChapter, () => settings.value.readerMode], ([chapter, mode]) => {
 })
 onMounted(() => {
   window.addEventListener('keydown', handleShortcut)
-  void hydrateDesktopLibrary()
-  void setupTauriEvents()
+  void hydrateDesktopLibrary().catch((reason) => showToast(reason instanceof Error ? reason.message : '书库加载失败，请重启后重试'))
+  void setupTauriEvents().catch((reason) => showToast(reason instanceof Error ? reason.message : '桌面事件连接失败，请重启后重试'))
 })
-onBeforeUnmount(() => { excelLoadVersion += 1; window.removeEventListener('keydown', handleShortcut); unlistenTray?.(); saveCurrentProgress(); if (toastTimer) clearTimeout(toastTimer); if (saveTimer) clearTimeout(saveTimer) })
+onBeforeUnmount(() => { excelLoadVersion += 1; window.removeEventListener('keydown', handleShortcut); unlistenTray?.(); void saveCurrentProgress().catch(() => undefined); if (toastTimer) clearTimeout(toastTimer); if (saveTimer) clearTimeout(saveTimer) })
 </script>
 <template>
   <div class="app-shell" :class="[settings.colorTheme, settings.readerMode, { 'is-compact': settings.compactMode, 'reader-view': view === 'reader', 'word-reader': view === 'reader' && settings.readerMode === 'word', 'excel-reader-view': view === 'reader' && settings.readerMode === 'excel' }]">
     <WindowResizeHandles />
     <input ref="backupInput" type="file" accept=".json,application/json" hidden @change="onBackupFileChange" />
     <aside class="side-rail" :class="{ collapsed: compactSidebar }">
-      <div class="brand"><div class="brand-mark">OR</div><div v-if="!compactSidebar"><strong>Office Reader</strong><span>办公式小说阅读器</span></div></div>
+      <div class="brand">
+        <div class="brand-mark">OR</div><div v-if="!compactSidebar" class="brand-copy"><strong>Office Reader</strong><span>办公式小说阅读器</span></div>
+        <button class="rail-toggle" type="button" :aria-label="compactSidebar ? '展开侧栏' : '收起侧栏'" :title="compactSidebar ? '展开侧栏' : '收起侧栏'" :aria-expanded="!compactSidebar" @click="compactSidebar = !compactSidebar"><AppIcon :name="compactSidebar ? 'chevron' : 'back'" size="16" /></button>
+      </div>
       <nav class="main-nav" aria-label="主导航">
         <p v-if="!compactSidebar" class="nav-group-label">阅读空间</p>
-        <button :class="{ active: view === 'reader' }" :disabled="!selectedBook" @click="view = 'reader'"><AppIcon name="book" /><span v-if="!compactSidebar">正在阅读</span></button>
+        <button aria-label="正在阅读" title="正在阅读" :class="{ active: view === 'reader' }" :disabled="!selectedBook" @click="view = 'reader'"><AppIcon name="book" /><span v-if="!compactSidebar">正在阅读</span></button>
         <p v-if="!compactSidebar" class="nav-group-label nav-group-label-spaced">书籍管理</p>
-        <button :class="{ active: view === 'library' && !sourceOpen }" @click="sourceOpen = false; view = 'library'"><AppIcon name="library" /><span v-if="!compactSidebar">我的书库</span><em v-if="!compactSidebar">{{ books.length }}</em></button>
-        <button :class="{ active: sourceOpen }" @click="openSourceBrowser"><AppIcon name="search" /><span v-if="!compactSidebar">在线书源</span></button>
+        <button aria-label="我的书库" title="我的书库" :class="{ active: view === 'library' && !sourceOpen }" @click="sourceOpen = false; view = 'library'"><AppIcon name="library" /><span v-if="!compactSidebar">我的书库</span><em v-if="!compactSidebar">{{ books.length }}</em></button>
+        <button aria-label="在线书源" title="在线书源" :class="{ active: sourceOpen }" @click="openSourceBrowser"><AppIcon name="search" /><span v-if="!compactSidebar">在线书源</span></button>
         <p v-if="!compactSidebar" class="nav-group-label nav-group-label-spaced">偏好设置</p>
-        <button :class="{ active: view === 'settings' }" @click="sourceOpen = false; view = 'settings'"><AppIcon name="settings" /><span v-if="!compactSidebar">阅读设置</span></button>
+        <button aria-label="阅读设置" title="阅读设置" :class="{ active: view === 'settings' }" @click="sourceOpen = false; view = 'settings'"><AppIcon name="settings" /><span v-if="!compactSidebar">阅读设置</span></button>
       </nav>
       <div class="rail-footer">
         <p v-if="!compactSidebar" class="nav-group-label rail-system-label">软件</p>
@@ -864,7 +849,6 @@ onBeforeUnmount(() => { excelLoadVersion += 1; window.removeEventListener('keydo
           <span v-if="!compactSidebar" class="rail-version-copy"><strong>软件更新</strong><small>当前版本 v{{ version }}</small></span>
         </button>
         <div v-if="!compactSidebar" class="shortcut-hint"><span>老板键</span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Shift</kbd><kbd>Z</kbd></div>
-        <button class="rail-toggle" :aria-label="compactSidebar ? '展开侧栏' : '收起侧栏'" @click="compactSidebar = !compactSidebar"><AppIcon :name="compactSidebar ? 'chevron' : 'back'" /></button>
       </div>
     </aside>
 
@@ -898,7 +882,7 @@ onBeforeUnmount(() => { excelLoadVersion += 1; window.removeEventListener('keydo
       <header class="top-bar" data-tauri-drag-region="deep">
         <div class="breadcrumbs"><span>Office Reader</span><AppIcon name="chevron" size="14" /><strong>{{ view === 'library' ? '我的书库' : view === 'reader' ? selectedBook?.title : view === 'about' ? '软件更新' : '阅读设置' }}</strong></div>
         <div class="top-actions" @mousedown.stop>
-          <button class="icon-button" :title="settings.colorTheme === 'light' ? '切换深色' : '切换浅色'" @click="settings.colorTheme = settings.colorTheme === 'light' ? 'dark' : 'light'"><AppIcon :name="settings.colorTheme === 'light' ? 'moon' : 'sun'" /></button>
+          <button class="icon-button" :aria-label="settings.colorTheme === 'light' ? '切换深色' : '切换浅色'" :title="settings.colorTheme === 'light' ? '切换深色' : '切换浅色'" @click="settings.colorTheme = settings.colorTheme === 'light' ? 'dark' : 'light'"><AppIcon :name="settings.colorTheme === 'light' ? 'moon' : 'sun'" /></button>
           <button v-if="view === 'reader'" class="mode-pill" @click="changeMode(settings.readerMode === 'word' ? 'excel' : 'word')"><span class="mode-dot" :class="settings.readerMode"></span>{{ modeLabel }}<AppIcon name="chevron" size="14" /></button>
           <div class="avatar">阅</div>
           <WindowControls />
@@ -906,26 +890,16 @@ onBeforeUnmount(() => { excelLoadVersion += 1; window.removeEventListener('keydo
       </header>
 
       <section v-if="view === 'library'" class="page library-page">
-        <div class="page-heading"><div><p class="eyebrow">LOCAL LIBRARY</p><h1>把故事放在<br /><span>熟悉的桌面上。</span></h1><p class="heading-copy">从 TXT、Markdown、HTML、EPUB 或 DOCX/XLSX 开始，也可以接入在线书源搜索、阅读和下载。</p></div><div class="heading-actions"><button class="secondary-button" @click="openSourceBrowser"><AppIcon name="search" size="16" />书源搜索</button><button class="primary-button" @click="triggerImport"><AppIcon name="plus" size="17" />导入文档</button></div></div>
+        <LibraryToolbar v-model:query="query" v-model:favorite-only="favoriteOnly" v-model:tag-filter="tagFilter" v-model:sort-by="sortBy" v-model:library-view="libraryView" :count="books.length" :visible-count="matchingBookCount" :available-tags="availableTags" @import="triggerImport" @browse="openSourceBrowser" @reset="favoriteOnly = false; tagFilter = ''" />
         <input ref="importInput" type="file" accept=".txt,.md,.markdown,.html,.htm,.epub,.docx,.xlsx,text/plain,text/markdown,text/html,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden @change="onFileChange" />
-        <div class="summary-strip"><div><span class="summary-number">{{ books.length }}</span><span>本书</span></div><div><span class="summary-number">{{ totalChapters }}</span><span>个章节</span></div><div><span class="summary-number">{{ books.filter((book) => book.currentPercent > 0).length }}</span><span>本读过</span></div><div class="summary-note"><span class="live-dot"></span>数据保存在本机</div></div>
-        <div class="library-toolbar"><div class="search-field"><AppIcon name="search" size="17" /><input v-model="query" placeholder="搜索书名、作者或正文" aria-label="搜索书名、作者或正文" /></div><div class="toolbar-right"><button class="favorite-filter" :class="{ active: favoriteOnly }" type="button" @click="favoriteOnly = !favoriteOnly">{{ favoriteOnly ? "★ 只看收藏" : "☆ 只看收藏" }}</button><select v-if="availableTags.length" v-model="tagFilter" aria-label="按标签筛选"><option value="">全部标签</option><option v-for="tag in availableTags" :key="tag" :value="tag">{{ tag }}</option></select><select v-model="sortBy" aria-label="排序"><option value="recent">最近阅读</option><option value="title">按书名</option></select><button class="view-toggle" :class="{ active: libraryView === 'grid' }" aria-label="网格视图" @click="libraryView = 'grid'"><AppIcon name="grid" size="16" /></button><button class="view-toggle" :class="{ active: libraryView === 'list' }" aria-label="列表视图" @click="libraryView = 'list'"><AppIcon name="list" size="16" /></button></div></div>
-        <div v-if="librarySearchActive" class="library-search-meta"><span v-if="librarySearchLoading" class="action-loading-spinner" aria-hidden="true"></span>{{ librarySearchLoading ? '正在检索书名、章节和正文…' : '全文搜索：' + librarySearchResults.length + ' 条结果' }}</div>
+        <div v-if="librarySearchActive" class="library-search-meta" role="status" aria-live="polite"><span v-if="librarySearchLoading" class="action-loading-spinner" aria-hidden="true"></span>{{ librarySearchLoading ? '正在检索书名、章节和正文…' : '全文搜索：' + librarySearchResults.length + (librarySearchResults.length >= 30 ? '+ 条结果' : ' 条结果') }}</div>
+        <p v-if="librarySearchError" class="library-search-error" role="alert">{{ librarySearchError }}</p>
         <div v-if="librarySearchActive && librarySearchResults.length" class="reader-search-results library-search-results"><button v-for="result in librarySearchResults" :key="result.chapter_id" type="button" class="reader-search-result" @click="openLibrarySearchResult(result)"><span>{{ result.book_title }} · {{ result.chapter_title }}</span><strong>{{ result.excerpt }}</strong></button></div>
-        <div v-if="filteredBooks.length" class="book-grid" :class="{ 'book-list': libraryView === 'list' }"><article v-for="book in filteredBooks" :key="book.id" class="book-card" @click="openBook(book)"><div class="book-cover" :class="book.id.includes('window') ? 'cover-night' : 'cover-ink'"><span class="cover-kicker">{{ book.sourceType === 'Demo' ? 'OFFICE READER / SAMPLE' : 'PLAIN TEXT EDITION' }}</span><strong>{{ book.title }}</strong><small>{{ book.author }}</small><i>{{ String(book.title).slice(0, 1) }}</i></div><div class="book-meta"><div><h3>{{ book.title }}</h3><p>{{ book.author }} · {{ book.chapters.length }} 章</p><div v-if="annotations.tagsFor(book.id).length" class="book-tags"><span v-for="tag in annotations.tagsFor(book.id)" :key="tag">{{ tag }}</span></div></div><button class="favorite-button" :class="{ active: annotations.isFavorite(book.id) }" :aria-label="annotations.isFavorite(book.id) ? '取消收藏' : '加入收藏'" :title="annotations.isFavorite(book.id) ? '取消收藏' : '加入收藏'" @click.stop="void withActionLoading('保存收藏', () => annotations.toggleFavorite(book.id))">{{ annotations.isFavorite(book.id) ? '★' : '☆' }}</button><button v-if="book.contentStorage === 'tauri'" class="office-export-button" aria-label="导出 DOCX" title="导出 DOCX" @click.stop="void exportOffice(book, 'docx')">W</button><button v-if="book.contentStorage === 'tauri'" class="office-export-button" aria-label="导出 XLSX" title="导出 XLSX" @click.stop="void exportOffice(book, 'xlsx')">X</button><button v-if="book.sourceType === 'Source'" class="more-button" aria-label="下载书籍" title="下载 TXT" @click.stop="downloadBook(book)">↓</button><button class="more-button" aria-label="收藏、标签和笔记" title="收藏、标签和笔记" @click.stop="openAnnotations(book)">⋯</button><button class="more-button" aria-label="删除书籍" title="删除书籍" @click.stop="deleteBook(book)"><AppIcon name="more" /></button></div><div class="book-progress"><div><span>阅读进度</span><b>{{ book.currentPercent }}%</b></div><div class="progress-track"><span :style="{ width: `${book.currentPercent}%` }"></span></div></div></article></div>
-        <div v-else-if="!librarySearchResults.length" class="empty-state"><div class="empty-mark"><AppIcon name="book" size="28" /></div><h2>{{ query ? '没有找到匹配书籍' : '书库里还没有这本书' }}</h2><p>{{ query ? '尝试搜索其他书名、作者或正文关键词。' : '导入 TXT、Markdown、HTML 或 EPUB 文件，Office Reader 会自动识别章节。' }}</p><button class="primary-button" @click="triggerImport"><AppIcon name="upload" size="17" />选择文件</button></div>
+        <div v-if="filteredBooks.length" class="book-grid" :class="{ 'book-list': libraryView === 'list' }"><BookCard v-for="book in filteredBooks" :key="book.id" :book="book" :favorite="annotations.isFavorite(book.id)" :tags="annotations.tagsFor(book.id)" @open="openBook(book)" @favorite="void withActionLoading('保存收藏', () => annotations.toggleFavorite(book.id))" @annotate="openAnnotations(book)" @download="downloadBook(book)" @export="exportOffice(book, $event)" @delete="deleteBook(book)" /></div>
+        <div v-else-if="!librarySearchResults.length && !librarySearchLoading && !librarySearchError" class="empty-state"><div class="empty-mark"><AppIcon name="book" size="28" /></div><h2>{{ query ? '没有找到匹配书籍' : favoriteOnly || tagFilter ? '没有符合筛选的书籍' : '书库还是空的' }}</h2><p>{{ query ? '换个书名、作者或正文关键词试试。' : favoriteOnly || tagFilter ? '清除筛选，查看全部书籍。' : '导入文档，开始阅读。' }}</p><button v-if="favoriteOnly || tagFilter" class="secondary-button" @click="favoriteOnly = false; tagFilter = ''">清除筛选</button><button v-else-if="!query" class="primary-button" @click="triggerImport"><AppIcon name="plus" size="17" />导入文档</button><button v-else class="secondary-button" @click="query = ''">清除搜索</button></div>
       </section>
 
-      <div v-if="sourceOpen" class="source-overlay" role="dialog" aria-modal="true" aria-label="书源搜索">
-        <section class="source-panel">
-          <header class="source-panel-head"><div><p class="eyebrow">NOVEL SOURCES</p><h2>书源搜索</h2><p>当前已接入阅读助手书源；两份远程书源清单会自动检查适配状态。</p></div><button class="source-close" aria-label="关闭" @click="sourceOpen = false">×</button></header>
-          <div class="source-search-bar"><AppIcon name="search" size="18" /><input v-model="sourceQuery" placeholder="搜索书名或作者，例如：斗破苍穹" @keydown.enter="searchSources" /><button class="primary-button" :disabled="sourceLoading" @click="searchSources">{{ sourceLoading ? '搜索中…' : '搜索' }}</button></div>
-          <div v-if="sourceError" class="source-error">{{ sourceError }}</div>
-          <div v-if="sourceResults.length" class="source-results"><article v-for="result in sourceResults" :key="result.id" class="source-result"><div class="source-cover" :style="result.cover_url ? { backgroundImage: 'url(' + result.cover_url + ')' } : undefined"></div><div class="source-result-body"><div class="source-result-title"><div><h3>{{ result.title }}</h3><p>{{ result.author }}<span v-if="result.words"> · {{ result.words }} 字</span></p></div><button class="primary-button small" @click="addSourceBook(result)">加入书库</button></div><p>{{ result.intro || '暂无简介' }}</p></div></article></div><div v-if="sourceResults.length" class="source-pagination"><button type="button" :disabled="sourcePage === 1 || sourceLoading" @click="searchSourcesPage(sourcePage - 1)">上一页</button><span>第 {{ sourcePage }} 页</span><button type="button" :disabled="!sourceHasMore || sourceLoading" @click="searchSourcesPage(sourcePage + 1)">下一页</button></div>
-          <div v-else class="source-empty"><AppIcon name="search" size="26" /><strong>输入关键词开始搜索</strong><span>加入书库后，章节会按需读取，也可以导出为 TXT。</span></div>
-          <div class="source-catalog"><div class="source-catalog-head"><strong>书源状态</strong><span>{{ sourceCatalog.length ? sourceCatalog.length + ' 条' : '桌面版打开后加载' }}</span></div><div v-if="sourceCatalog.length" class="source-catalog-list"><div v-for="source in sourceCatalog.slice(0, 12)" :key="source.name + source.url" class="source-catalog-row"><span class="source-status" :class="{ supported: source.supported }"></span><strong>{{ source.name }}</strong><span>{{ source.supported ? source.reason : '脚本型书源，待适配' }}</span></div></div></div>
-        </section>
-      </div>
+      <SourceBrowser v-if="sourceOpen" @close="sourceOpen = false" @add="addSourceBook" />
 
       <section v-if="view === 'reader' && selectedBook" class="reader-page">
         <div class="reader-toolbar"><button class="back-button" @click="goToLibrary"><AppIcon name="back" size="16" />书库</button><div class="reader-title"><strong>{{ selectedBook.title }}</strong><span>{{ currentChapter?.title }}</span></div><div class="reader-actions"><button class="mode-switch" :class="{ active: settings.readerMode === 'word' }" @click="changeMode('word')">Word</button><button class="mode-switch" :class="{ active: settings.readerMode === 'excel' }" @click="changeMode('excel')">Excel</button><span class="toolbar-divider"></span><button v-if="selectedQuote" class="icon-button selected-note-button" title="为选中文本添加笔记" @click="openAnnotations(selectedBook, selectedQuote, selectedAnchor ?? undefined)">✎</button><button class="icon-button" :class="{ active: annotationFavorite }" title="收藏、标签和笔记" @click="openAnnotations(selectedBook)">{{ annotationFavorite ? '★' : '☆' }}</button><button v-if="selectedBook.sourceType === 'Source'" class="icon-button" title="下载 TXT" @click="downloadBook(selectedBook)">↓</button><button class="icon-button" title="上一章（Alt + ←）" @click="moveChapter(-1)"><AppIcon name="arrow-left" size="16" /></button><button class="icon-button" title="下一章（Alt + →）" @click="moveChapter(1)"><AppIcon name="arrow-right" size="16" /></button></div></div>
@@ -936,9 +910,9 @@ onBeforeUnmount(() => { excelLoadVersion += 1; window.removeEventListener('keydo
           <div v-if="readerSearchError" class="reader-search-empty">{{ readerSearchError }}</div>
           <div v-else class="reader-search-results"><button v-for="(result, index) in readerSearchResults" :key="`${result.chapterIndex}-${result.matchOffset}-${index}`" type="button" class="reader-search-result" @click="jumpToSearchResult(result)"><span>{{ result.chapterTitle }}</span><strong>{{ result.excerpt }}</strong></button></div>
         </div>
-        <div class="reader-layout" :class="{ 'chapter-directory-closed': settings.readerMode === 'excel' && !chapterDirectoryOpen }">
-        <ChapterDirectory :key="selectedBook.id" :book="selectedBook" :selected-index="selectedChapterIndex" :percent="currentBookPercent" @select="selectChapter" />
-        <div v-if="settings.readerMode === 'excel'" class="excel-shell">
+        <div class="reader-layout" :class="{ 'chapter-directory-closed': !chapterDirectoryOpen }">
+        <ChapterDirectory :key="selectedBook.id" :book="selectedBook" :selected-index="selectedChapterIndex" :percent="currentBookPercent" @select="selectChapter" @close="chapterDirectoryOpen = false" />
+        <div v-if="settings.readerMode === 'excel'" class="excel-shell" :style="{ '--excel-content-width': excelContentColumnWidth + 'px' }">
           <div class="excel-app-strip" data-tauri-drag-region="deep">
             <div class="excel-wps-brand"><span class="excel-wps-mark">W</span><strong>WPS Office</strong></div>
             <div class="excel-document-tabs">
@@ -981,6 +955,7 @@ onBeforeUnmount(() => { excelLoadVersion += 1; window.removeEventListener('keydo
         <div v-else class="word-shell">
         <div class="word-titlebar" data-tauri-drag-region="deep">
           <button class="word-back" @click="goToLibrary">‹ 书库</button>
+          <button class="word-directory-toggle" type="button" :aria-expanded="chapterDirectoryOpen" aria-controls="chapter-directory" @click="chapterDirectoryOpen = !chapterDirectoryOpen"><AppIcon name="list" size="16" />目录</button>
           <div class="word-document-title"><strong>{{ selectedBook.title }}</strong><span>{{ currentChapter?.title }}</span></div>
           <span class="word-save-state"><span class="word-save-dot"></span>本地保存</span>
           <span class="word-menu-spacer"></span>
@@ -991,17 +966,18 @@ onBeforeUnmount(() => { excelLoadVersion += 1; window.removeEventListener('keydo
           <WindowControls />
         </div>
         <div class="word-menubar" role="navigation" aria-label="Word 功能菜单"><span class="word-menu-icon">☰</span><strong>文件</strong><span class="active">开始</span><span>插入</span><span>页面布局</span><span>引用</span><span>审阅</span><span>视图</span><span>工具</span><span>会员专享</span></div>
-          <div class="word-ribbon"><div class="word-ribbon-group word-quick-actions"><button disabled title="阅读模式只读">↶</button><button disabled title="阅读模式只读">↷</button><button disabled title="阅读模式只读">▣</button><button disabled title="阅读模式只读">▤</button><button disabled title="阅读模式只读">▥</button></div><div class="word-ribbon-group"><button class="word-ribbon-button" disabled title="阅读模式只读">格式刷</button><button class="word-ribbon-button" disabled title="阅读模式只读">粘贴</button><button class="word-ribbon-icon" disabled title="阅读模式只读">剪切</button><button class="word-ribbon-icon" disabled title="阅读模式只读">复制</button></div><div class="word-ribbon-group word-font-group"><select aria-label="字体"><option>宋体 (正文)</option></select><select aria-label="字号"><option>五号</option></select><button disabled title="阅读模式只读">加粗</button><button disabled title="阅读模式只读"><i>斜</i></button><button disabled title="阅读模式只读">下划线</button><button disabled title="阅读模式只读">颜色</button></div><div class="word-ribbon-group word-align-group"><button disabled title="阅读模式只读">项目符号</button><button disabled title="阅读模式只读">编号</button><button disabled title="阅读模式只读">减少缩进</button><button disabled title="阅读模式只读">增加缩进</button><button disabled title="阅读模式只读">左对齐</button><button disabled title="阅读模式只读">居中</button><button disabled title="阅读模式只读">右对齐</button><button disabled title="阅读模式只读">行距</button></div><div class="word-style-group"><button disabled title="阅读模式只读">正文</button><button disabled title="阅读模式只读">标题 1</button><button disabled title="阅读模式只读">标题 2</button><span>⌄</span></div><div class="word-ribbon-group word-tool-group"><button disabled title="阅读模式只读">样式集</button><button @click="toggleReaderSearch">查找替换</button><button disabled title="阅读模式只读">选择</button><button disabled title="阅读模式只读">排版</button><button disabled title="阅读模式只读">排列</button><button @click="toggleReaderSearch">本地搜索</button></div></div>
+          <div class="word-ribbon"><div class="word-ribbon-group word-quick-actions"><button disabled title="阅读模式只读">↶</button><button disabled title="阅读模式只读">↷</button><button disabled title="阅读模式只读">▣</button><button disabled title="阅读模式只读">▤</button><button disabled title="阅读模式只读">▥</button></div><div class="word-ribbon-group"><button class="word-ribbon-button" disabled title="阅读模式只读">格式刷</button><button class="word-ribbon-button" disabled title="阅读模式只读">粘贴</button><button class="word-ribbon-icon" disabled title="阅读模式只读">剪切</button><button class="word-ribbon-icon" disabled title="阅读模式只读">复制</button></div><div class="word-ribbon-group word-font-group"><select aria-label="字体" disabled title="阅读正文使用系统衬线字体"><option>宋体 (正文)</option></select><select v-model="settings.fontScale" aria-label="Word 字号"><option value="small">小号</option><option value="medium">标准</option><option value="large">大号</option></select><button disabled title="阅读模式只读">加粗</button><button disabled title="阅读模式只读"><i>斜</i></button><button disabled title="阅读模式只读">下划线</button><button disabled title="阅读模式只读">颜色</button></div><div class="word-ribbon-group word-align-group"><button disabled title="阅读模式只读">项目符号</button><button disabled title="阅读模式只读">编号</button><button disabled title="阅读模式只读">减少缩进</button><button disabled title="阅读模式只读">增加缩进</button><button disabled title="阅读模式只读">左对齐</button><button disabled title="阅读模式只读">居中</button><button disabled title="阅读模式只读">右对齐</button><button disabled title="阅读模式只读">行距</button></div><div class="word-style-group"><button disabled title="阅读模式只读">正文</button><button disabled title="阅读模式只读">标题 1</button><button disabled title="阅读模式只读">标题 2</button><span>⌄</span></div><div class="word-ribbon-group word-tool-group"><button disabled title="阅读模式只读">样式集</button><button @click="toggleReaderSearch">查找替换</button><button disabled title="阅读模式只读">选择</button><button disabled title="阅读模式只读">排版</button><button disabled title="阅读模式只读">排列</button><button @click="toggleReaderSearch">本地搜索</button></div></div>
           <div ref="readerScroll" class="word-workspace" @scroll="onReaderScroll" @mouseup="captureTextSelection"><div v-if="chapterLoading || chapterLoadError" class="chapter-load-notice" :class="{ 'chapter-load-error': chapterLoadError }" role="status"><span v-if="chapterLoading" class="excel-spinner" aria-hidden="true"></span><span>{{ chapterLoadError || '正在读取章节…' }}</span><button v-if="chapterLoadError" type="button" @click="retryCurrentChapter">重试</button></div><div v-else class="word-page"><article class="reading-content" :class="`font-${settings.fontScale}`"><p class="chapter-kicker">{{ selectedBook.title }} / {{ String(selectedChapterIndex + 1).padStart(2, '0') }}</p><h1>{{ currentChapter?.title }}</h1><div class="rule"></div><div class="word-virtual-spacer" :style="{ height: wordTopSpacer + 'px' }"></div><p v-for="paragraph in wordVisibleParagraphs" :key="paragraph.index">{{ paragraph.text }}</p><div class="word-virtual-spacer" :style="{ height: wordBottomSpacer + 'px' }"></div><footer class="chapter-end"><span>— 本章结束 —</span></footer></article></div></div>
+          <div class="word-chapter-navigation"><button type="button" :disabled="selectedChapterIndex === 0" @click="moveChapter(-1)"><AppIcon name="arrow-left" size="14" />上一章</button><span>{{ currentChapter?.title }}</span><button type="button" :disabled="selectedChapterIndex === selectedBook.chapters.length - 1" @click="moveChapter(1)">下一章<AppIcon name="arrow-right" size="14" /></button></div>
           <div class="word-status-bar"><span>页面 {{ selectedChapterIndex + 1 }} / {{ selectedBook.chapters.length }}</span><span>字数：{{ currentChapter?.content.length ?? 0 }}</span><span>拼写检查：关闭</span><span class="word-status-spacer"></span><span>阅读模式</span><span>100%</span></div>
         </div>
         </div>
       </section>
 
-      <section v-if="view === 'settings'" class="page settings-page"><div class="page-heading compact"><div><p class="eyebrow">PREFERENCES</p><h1>阅读设置</h1><p class="heading-copy">让窗口、字体和阅读方式适合你的节奏。</p></div></div><div class="settings-grid"><div class="settings-card"><div class="settings-card-heading"><h2>阅读外观</h2><p>调整正文显示方式</p></div><label class="setting-row"><span><strong>默认阅读模式</strong><small>打开书籍时使用的页面外观</small></span><select v-model="settings.readerMode"><option value="word">Word 阅读</option><option value="excel">Excel 阅读</option></select></label><label class="setting-row"><span><strong>字体大小</strong><small>正文阅读字号</small></span><select v-model="settings.fontScale"><option value="small">小号</option><option value="medium">标准</option><option value="large">大号</option></select></label><label class="setting-row toggle-row"><span><strong>紧凑阅读</strong><small>隐藏侧栏，给正文更多空间</small></span><input v-model="settings.compactMode" type="checkbox" /></label></div><div class="settings-card"><div class="settings-card-heading"><h2>窗口与保存</h2><p>控制应用的工作方式</p></div><label class="setting-row toggle-row"><span><strong>自动保存进度</strong><small>滚动停止 500 毫秒后保存</small></span><input v-model="settings.autoSave" type="checkbox" /></label><label class="setting-row toggle-row"><span><strong>窗口置顶</strong><small>阅读时保持在其他窗口前</small></span><input v-model="settings.alwaysOnTop" type="checkbox" /></label><label class="setting-row toggle-row"><span><strong>关闭到托盘</strong><small>点击关闭时隐藏窗口，继续在托盘运行</small></span><input v-model="settings.closeToTray" type="checkbox" /></label><div class="backup-actions"><button class="secondary-button" type="button" @click="createBackup">导出备份</button><button class="secondary-button" type="button" @click="triggerRestore">恢复备份</button></div><div class="shortcut-list"><div class="shortcut-list-heading"><h3>快捷键</h3><button class="text-button" type="button" @click="restoreShortcutDefaults">恢复默认</button></div><div><span>老板键：显示 / 隐藏窗口</span><kbd>Ctrl Alt Shift Z</kbd></div><div><span>检索本书</span><kbd>Ctrl F</kbd></div><div><span>上一章 / 下一章</span><kbd>Alt ← / →</kbd></div><div><span>切换 Word 模式</span><kbd>Ctrl Alt 1</kbd></div><div><span>切换 Excel 模式</span><kbd>Ctrl Alt 2</kbd></div></div></div></div><div class="settings-card shortcut-editor-card"><div class="settings-card-heading"><h2>快捷键设置</h2><p>桌面版可以直接修改全局快捷键并检查冲突。</p></div><div v-if="shortcuts.length" class="shortcut-editor-list"><label v-for="shortcut in shortcuts" :key="shortcut.action" class="shortcut-editor-row"><span><strong>{{ shortcutLabel(shortcut.action) }}</strong><small>{{ shortcut.action }}</small></span><input v-model="shortcut.shortcut" aria-label="快捷键" @change="saveShortcut(shortcut)" /><input v-model="shortcut.enabled" type="checkbox" aria-label="启用快捷键" @change="saveShortcut(shortcut)" /></label></div><p v-else class="shortcut-editor-empty">浏览器预览使用页面内置快捷键；打开桌面版后可以编辑老板键和全局快捷键。</p></div></section>
-      <section v-if="view === 'about'" class="page settings-page version-page"><div class="page-heading compact"><div><p class="eyebrow">OFFICE READER</p><h1>软件更新</h1><p class="heading-copy">查看当前版本，并检查是否有可用更新。</p></div></div><div class="version-summary"><div class="version-mark">OR</div><div><h2>Office Reader</h2><p>当前版本 <strong>v{{ version }}</strong></p></div></div><UpdateSettings :before-install="saveCurrentProgress" /></section>
-      <AnnotationPanel v-if="annotationOpen && annotationBook" :book="annotationBook" :favorite="annotationFavorite" :tags="annotationTags" :notes="annotationNotes" :current-chapter-id="currentChapter?.id" :current-chapter-title="currentChapter?.title" :initial-note="annotationInitialNote" :initial-anchor="annotationInitialAnchor" @close="closeAnnotations" @toggle-favorite="toggleAnnotationFavorite" @save-tags="saveAnnotationTags" @save-note="saveAnnotationNote" @locate-note="locateNote" @delete-note="deleteAnnotationNote" @rename-book="renameBook(annotationBook)" />
-      <div v-if="toast" class="toast"><AppIcon name="check" size="16" />{{ toast }}</div>
+      <ReaderPreferences v-if="view === 'settings'" v-model="settings" :shortcuts="shortcuts" :save-shortcut="saveShortcut" @backup="createBackup" @restore="triggerRestore" @reset-shortcuts="restoreShortcutDefaults" />
+      <section v-if="view === 'about'" class="page settings-page version-page"><div class="page-heading compact"><div><h1>软件更新</h1><p class="heading-copy">查看当前版本，并检查是否有可用更新。</p></div></div><div class="version-summary"><div class="version-mark">OR</div><div><h2>Office Reader</h2><p>当前版本 <strong>v{{ version }}</strong></p></div></div><UpdateSettings :before-install="saveCurrentProgress" /></section>
+      <AnnotationPanel v-if="annotationOpen && annotationBook" :book="annotationBook" :favorite="annotationFavorite" :tags="annotationTags" :notes="annotationNotes" :current-chapter-id="annotationBook.id === selectedBook?.id ? currentChapter?.id : null" :current-chapter-title="annotationBook.id === selectedBook?.id ? currentChapter?.title : undefined" :initial-note="annotationInitialNote" :initial-anchor="annotationInitialAnchor" @close="closeAnnotations" @toggle-favorite="toggleAnnotationFavorite" :save-tags="saveAnnotationTags" :save-note="saveAnnotationNote" @locate-note="locateNote" @delete-note="deleteAnnotationNote" @rename-book="renameBook(annotationBook)" />
+      <div v-if="toast" class="toast" role="status" aria-live="polite"><AppIcon name="check" size="16" />{{ toast }}</div>
     </main>
   </div>
 </template>

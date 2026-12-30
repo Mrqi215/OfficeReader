@@ -7,6 +7,8 @@ const props = withDefaults(defineProps<{ name: string; size?: number | string }>
     <path v-if="name === 'library'" d="M4 5.5A1.5 1.5 0 0 1 5.5 4H20v14H5.5A1.5 1.5 0 0 0 4 19.5v-14ZM4 19.5A1.5 1.5 0 0 0 5.5 21H20M8 8h8M8 11h8" />
     <path v-else-if="name === 'book'" d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v17H7.5A2.5 2.5 0 0 0 5 21.5v-17ZM5 4.5v17M9 6h7M9 9h7" />
     <path v-else-if="name === 'settings'" d="M12 15.2A3.2 3.2 0 1 0 12 8.8a3.2 3.2 0 0 0 0 6.4Zm7.3-3.2a7.3 7.3 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2-1.2L14.6 3h-4l-.3 2.6a7.6 7.6 0 0 0-2 1.2L6 5.9 4 9.3l2 1.5a7.3 7.3 0 0 0-.1 1.2l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2 1.2l.3 2.6h4l.3-2.6a7.6 7.6 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z" />
+    <path v-else-if="name === 'star'" d="m12 3 2.8 5.7 6.3.9-4.5 4.4 1.1 6.2-5.7-3-5.7 3 1.1-6.2L3.2 9.6l6.3-.9L12 3Z" />
+    <path v-else-if="name === 'edit'" d="m15 5 4 4M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20Z" />
     <path v-else-if="name === 'plus'" d="M12 5v14M5 12h14" />
     <path v-else-if="name === 'search'" d="m20 20-4.1-4.1m1.1-4.4a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0Z" />
     <path v-else-if="name === 'chevron'" d="m9 18 6-6-6-6" />

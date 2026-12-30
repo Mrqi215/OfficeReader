@@ -2,6 +2,12 @@
 
 Office Reader 是一个离线优先的本地小说阅读器，使用 Word 和 Excel 的视觉隐喻承载自己的阅读数据。当前可运行版本支持 TXT、Markdown、HTML、EPUB 导入，以及桌面版 DOCX/XLSX 导入导出；同时提供章节识别、书库、阅读进度、窗口状态恢复和 Word / Excel 两种阅读模式。
 
+## 0.0.2 更新
+
+- 整理书库与设置页，侧栏收起按钮移至顶部品牌栏；改善深色主题、键盘焦点和 640×480 小窗口布局。
+- 修复 Word 目录与章节切换，优化长章节虚拟渲染和阅读位置恢复；Excel 随窗口宽度换行，调整字号或窗口大小时保留位置。
+- 修复收藏/标签与全文搜索联动、过期搜索结果、空书库恢复、桌面删除和在线章节缓存；笔记保存失败时保留草稿。
+
 ## 当前已实现
 
 - TXT、Markdown、HTML、EPUB 分块读取、导入进度、取消导入和失败清理。
@@ -23,6 +29,13 @@ Office Reader 是一个离线优先的本地小说阅读器，使用 Word 和 Ex
     npm run build
     npm run check:lines
     npm run tauri dev
+
+浏览器交互回归（需要 Node.js 20+ 和可用的 Chromium）：
+
+    npx playwright install chromium
+    npm run test:ui
+
+也可使用已安装的 Chrome，例如 Linux 下运行 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/google-chrome npm run test:ui`。脚本自行在 1431 端口启动测试服务，使用独立浏览器上下文，并将截图保存在 `.cache-tools/v0.0.2/`。
 
 统一构建工具：
 
@@ -64,17 +77,21 @@ Linux 构建结果：`target/x86_64-pc-windows-gnu/release/OfficeReader.exe`；W
 
 拖住页面顶部标题栏的文字或空白区域可移动窗口，双击可最大化或还原。拖住窗口四边或四角可调整大小；最大化时需先点击右上角“还原窗口”。书库、Word 和 Excel 阅读页都使用页面内的窗口控件。
 
+书库会根据窗口的可用宽度自动调整书卡列数、工具栏排列和侧栏显示；窄窗口中仍可使用搜索、筛选和更多操作。桌面窗口最小尺寸为 640×480。
+
 ### 检查和发布更新
 
-Windows 单文件便携版从 GitHub Releases 检查并下载更新。检查地址为 `https://github.com/Mrqi215/OfficeReader/releases/latest/download/latest.json`；每个版本发布两个附件：`OfficeReader.exe` 和 `latest.json`。清单记录纯语义版本号和 EXE 的 SHA-256，客户端校验通过后才替换旧程序。更新文件由 GitHub Releases 分发，不依赖本机更新服务或 Cloudflare Tunnel。
+Windows 单文件便携版从 GitHub Releases 检查并下载更新。检查地址为 `https://github.com/Mrqi215/OfficeReader/releases/latest/download/latest.json`；在线更新需要两个附件：`OfficeReader.exe` 和 `latest.json`；完整 Release 另提供 Linux AppImage。清单记录纯语义版本号和 EXE 的 SHA-256，客户端校验通过后才替换旧程序。更新文件由 GitHub Releases 分发，不依赖本机更新服务或 Cloudflare Tunnel。
 
-目前版本基线为 `0.0.1`。已有同版本客户端不会把 `0.0.1` 识别为更新；下一次可在线升级的版本必须递增，例如 `0.0.2`。
+当前版本为 `0.0.2`；支持自动更新的 `0.0.1` Windows 便携版可升级到此版本。后续版本必须递增，客户端不会重复安装相同版本。
 
 发布新版：
 
-1. 同步修改 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml` 和 `src-tauri/tauri.conf.json` 的版本号。
+1. 同步修改 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 和根目录 `Cargo.lock` 中应用条目的版本号。
 2. 安装并登录 GitHub CLI：`gh auth login`。
 3. 运行 `python3 tools/build_tui.py publish-update`。命令构建 Windows 单文件 EXE、生成校验清单，并创建 `v<版本号>` GitHub Release。
 4. 不要重复使用已经发布的版本号；发布脚本会拒绝覆盖已有 Release。
+
+如需同时发布两个平台，先构建 Windows，并将 EXE 复制到 `release/`，再构建 Linux。打包前置步骤会清理整个 `target/`，切勿把尚未保存的另一个平台产物留在其中。将 AppImage 与上述两个在线更新附件一并上传到对应版本 Release。
 
 用户在应用的 **软件更新 → 检查更新** 中检查新版本并下载。第一次在线更新还要求当前安装的是支持自动更新的 Windows 单文件便携版，并且应用所在目录可写。

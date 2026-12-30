@@ -571,12 +571,7 @@ pub async fn import_book(
 
 #[tauri::command]
 pub fn delete_book(book_id: String, state: State<'_, DbState>) -> Result<(), String> {
-    let connection = lock(&state)?;
-    db::remove_book_search_index(&connection, &book_id).map_err(|e| e.to_string())?;
-    connection
-        .execute("DELETE FROM books WHERE id = ?1", [&book_id])
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    db::delete_book(&*lock(&state)?, &book_id).map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub fn rename_book(

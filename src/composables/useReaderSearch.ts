@@ -1,4 +1,4 @@
-import { nextTick, ref, type Ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type { Book } from '../data/reader'
 import { invokeCommand, isTauriRuntime } from '../data/tauri'
 import type { RuntimeSearchResult } from '../data/tauri'
@@ -38,6 +38,8 @@ export function useReaderSearch(options: ReaderSearchOptions) {
   }
 
   function close() {
+    version += 1
+    loading.value = false
     open.value = false
     query.value = ''
     results.value = []
@@ -67,8 +69,6 @@ export function useReaderSearch(options: ReaderSearchOptions) {
           const chapter = book.chapters.find((entry) => entry.id === match.chapter_id)
           return chapter ? options.ensureChapterContent(book, chapter) : Promise.resolve()
         }))
-      } else {
-        await Promise.all(book.chapters.map((chapter) => options.ensureChapterContent(book, chapter)))
       }
       if (currentVersion !== version) return
       const nextResults: ReaderSearchResult[] = []
@@ -95,6 +95,9 @@ export function useReaderSearch(options: ReaderSearchOptions) {
       } else {
         for (let chapterIndex = 0; chapterIndex < book.chapters.length; chapterIndex += 1) {
           const chapter = book.chapters[chapterIndex]
+          if (currentVersion !== version) return
+          await options.ensureChapterContent(book, chapter)
+          if (currentVersion !== version) return
           const source = chapter.title + '\n' + chapter.content
           const sourceLower = source.toLocaleLowerCase()
           let searchOffset = 0
@@ -139,6 +142,10 @@ export function useReaderSearch(options: ReaderSearchOptions) {
       scroll.scrollTop = Math.min(scroll.scrollHeight, Math.max(0, scroll.scrollHeight * ratio))
     })
   }
+
+  watch(options.selectedBook, close, { flush: 'sync' })
+  watch(query, () => { version += 1; results.value = []; error.value = ''; loading.value = false }, { flush: 'sync' })
+  onBeforeUnmount(() => { version += 1 })
 
   return { query, results, open, loading, error, toggle, close, search, jump }
 }

@@ -34,3 +34,12 @@
 .source-status { width: 7px; height: 7px; border-radius: 50%; background: #c1cbd2; }
 .source-status.supported { background: #3aab72; }
 @media (max-width: 760px) { .source-overlay { padding: 12px; } .source-panel { padding: 18px; } .source-catalog-row { grid-template-columns: 8px 1fr; } .source-catalog-row span:last-child { grid-column: 2; } .heading-actions { align-self: flex-start; } }
+
+.source-panel-head h2 { font: 650 22px/1.4 var(--font-ui); }
+.source-panel-head > div { min-width: 0; }
+.source-close { flex: 0 0 30px; }
+.source-panel-head p { margin-top: 6px !important; }
+.source-search-bar .primary-button { min-height: 34px; }
+.source-catalog summary { cursor: pointer; }
+.source-result-title .secondary-button { flex-shrink: 0; }
+.dark .source-error { background: #3b292c; }

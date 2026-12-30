@@ -71,3 +71,14 @@ export interface RuntimeNote {
   created_at: string
   updated_at: string
 }
+
+export type SourceSearchBook = {
+  id: string
+  title: string
+  author: string
+  cover_url?: string
+  intro: string
+  words?: string
+}
+
+export type ShortcutDefinition = { action: string; shortcut: string; enabled: boolean }

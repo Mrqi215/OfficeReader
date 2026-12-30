@@ -155,5 +155,18 @@ export function useAnnotations(options: AnnotationOptions) {
     }
   }
 
-  return { favoriteBookIds, tagsByBook, notesByBook, loading, isFavorite, tagsFor, load, toggleFavorite, saveTags, loadNotes, saveNote, deleteNote }
+  function removeBook(bookId: string) {
+    favoriteBookIds.value = favoriteBookIds.value.filter((id) => id !== bookId)
+    const { [bookId]: _tags, ...remainingTags } = tagsByBook.value
+    const { [bookId]: _notes, ...remainingNotes } = notesByBook.value
+    tagsByBook.value = remainingTags
+    notesByBook.value = remainingNotes
+    if (!isTauriRuntime()) {
+      writeLocal(FAVORITES_KEY, favoriteBookIds.value)
+      writeLocal(TAGS_KEY, tagsByBook.value)
+      writeLocal(NOTES_KEY, notesByBook.value)
+    }
+  }
+
+  return { favoriteBookIds, tagsByBook, notesByBook, loading, isFavorite, tagsFor, load, toggleFavorite, saveTags, loadNotes, saveNote, deleteNote, removeBook }
 }

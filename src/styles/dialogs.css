@@ -26,5 +26,6 @@
 .annotation-empty { margin: 12px 0 0; color: var(--text-faint); font-size: 12px; text-align: center; }
 .danger-text { color: var(--danger); }
 @media (max-width: 640px) { .annotation-backdrop { padding: 10px; } .annotation-panel { max-height: 94vh; } .annotation-head, .annotation-section { padding-inline: 16px; } }
-.office-export-button { width: 30px; height: 30px; border-radius: 6px; background: var(--surface-muted); color: var(--text-muted); font: 650 11px var(--font-ui); }
-.office-export-button:hover { background: var(--blue-soft); color: var(--blue); }
+.annotation-save-error { margin: 16px 24px 0; color: var(--danger); font-size: 13px; }
+.annotation-head > div { min-width: 0; overflow-wrap: anywhere; }
+.annotation-head > button { flex-shrink: 0; }

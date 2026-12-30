@@ -11,7 +11,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-he
 .icon-button:hover, .more-button:hover, .view-toggle:hover { background: var(--surface-muted); color: var(--text); }
 .primary-button { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 17px; border-radius: 5px; background: var(--navy); color: white; font-size: 13px; font-weight: 600; transition: background .15s, transform .15s; }
 .primary-button:hover { background: var(--navy-dark); transform: translateY(-1px); }
-.text-button { border: 0; background: transparent; color: var(--accent); cursor: pointer; font-size: 11px; padding: 4px 0; }
+.text-button { border: 0; background: transparent; color: var(--blue); cursor: pointer; font-size: 11px; padding: 4px 0; }
 .text-button:hover { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }
 .secondary-button { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface); color: var(--text); font-size: 12px; }

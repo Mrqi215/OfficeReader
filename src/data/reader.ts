@@ -99,7 +99,7 @@ function writeJson(key: string, value: unknown) {
 
 export function loadBooks(): Book[] {
   const saved = readJson<Book[] | null>(BOOKS_KEY, null)
-  if (saved?.length) return saved
+  if (Array.isArray(saved)) return saved
   writeJson(BOOKS_KEY, demoBooks)
   return demoBooks.map((book) => ({ ...book, chapters: book.chapters.map((chapter) => ({ ...chapter })) }))
 }
@@ -135,7 +135,7 @@ function openContentDatabase(): Promise<IDBDatabase> {
   return pendingDatabase
 }
 
-export async function saveBookContent(book: Book) {
+export async function saveBookContent(book: Pick<Book, 'id' | 'chapters'>) {
   const database = await openContentDatabase()
   await new Promise<void>((resolve, reject) => {
     const transaction = database.transaction(CONTENT_STORE, 'readwrite')
@@ -215,7 +215,7 @@ function normalizeBrowserDocument(text: string, fileName: string) {
   if (extension === 'md' || extension === 'markdown') {
     return text.replace(/^#{1,6}\s+/gm, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1')
   }
-  if (extension === 'html' || extension === 'htm' && typeof DOMParser !== 'undefined') {
+  if ((extension === 'html' || extension === 'htm') && typeof DOMParser !== 'undefined') {
     const document = new DOMParser().parseFromString(text, 'text/html')
     document.querySelectorAll('script,style,noscript').forEach((node) => node.remove())
     document.querySelectorAll('*').forEach((node) => {
