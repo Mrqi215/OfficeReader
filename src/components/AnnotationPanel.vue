@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import AppIcon from './AppIcon.vue'
 import { useDialogFocus } from '../composables/useDialogFocus'
 import type { Book } from '../data/reader'
 import type { NoteAnchor, RuntimeNote } from '../data/tauri'
@@ -92,7 +93,7 @@ async function saveEdit() {
       <header class="annotation-head">
         <div><h2 id="annotation-title">{{ book.title }}</h2><p>{{ book.author }} · {{ book.chapters.length }} 章</p></div>
         <button class="text-button" type="button" @click="emit('renameBook')">重命名</button>
-        <button class="source-close" aria-label="关闭" @click="emit('close')">×</button>
+        <button class="source-close" type="button" aria-label="关闭" @click="emit('close')"><AppIcon name="close" size="18" /></button>
       </header>
       <p v-if="saveError" class="annotation-save-error" role="alert">{{ saveError }}</p>
       <div class="annotation-section">

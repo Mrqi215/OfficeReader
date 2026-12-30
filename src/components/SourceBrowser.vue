@@ -77,7 +77,7 @@ onBeforeUnmount(() => { disposed = true; version += 1 })
     <section ref="panel" class="source-panel" role="dialog" aria-modal="true" aria-labelledby="source-title" :aria-busy="loading">
       <header class="source-panel-head">
         <div><h2 id="source-title">书源搜索</h2><p>按书名或作者搜索，加入书库后按需读取章节。</p></div>
-        <button class="source-close" type="button" aria-label="关闭书源搜索" @click="emit('close')">×</button>
+        <button class="source-close" type="button" aria-label="关闭书源搜索" @click="emit('close')"><AppIcon name="close" size="18" /></button>
       </header>
       <form class="source-search-bar" @submit.prevent="search()">
         <AppIcon name="search" size="18" />

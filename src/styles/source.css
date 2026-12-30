@@ -4,7 +4,7 @@
 .source-panel-head { display: flex; justify-content: space-between; gap: 20px; }
 .source-panel-head h2 { margin: 3px 0 4px; color: var(--text); font: 500 28px var(--font-reading); }
 .source-panel-head p:not(.eyebrow) { margin: 0; color: var(--text-muted); font-size: 12px; }
-.source-close { width: 30px; height: 30px; border-radius: 5px; background: var(--surface-muted); color: var(--text-muted); font-size: 22px; }
+.source-close { display: grid; place-items: center; flex: 0 0 30px; width: 30px; height: 30px; padding: 0; border-radius: 5px; background: var(--surface-muted); color: var(--text-muted); line-height: 1; }
 .source-search-bar { display: flex; align-items: center; gap: 9px; margin: 24px 0 12px; padding: 5px 6px 5px 12px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--text-muted); }
 .source-search-bar input { min-width: 0; flex: 1; height: 32px; border: 0; outline: 0; background: transparent; color: var(--text); }
 .source-search-bar .primary-button { height: 32px; padding-inline: 16px; }
@@ -37,7 +37,6 @@
 
 .source-panel-head h2 { font: 650 22px/1.4 var(--font-ui); }
 .source-panel-head > div { min-width: 0; }
-.source-close { flex: 0 0 30px; }
 .source-panel-head p { margin-top: 6px !important; }
 .source-search-bar .primary-button { min-height: 34px; }
 .source-catalog summary { cursor: pointer; }
