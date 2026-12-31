@@ -16,6 +16,8 @@ import ReaderPreferences from './components/ReaderPreferences.vue'
 import { useActionLoading } from './composables/useActionLoading'
 import AnnotationPanel from './components/AnnotationPanel.vue'
 import { useImporter } from './composables/useImporter'
+import { useImportDrop } from './composables/useImportDrop'
+import { useSourceImport } from './composables/useSourceImport'
 import { useAnnotations } from './composables/useAnnotations'
 import { useLibrarySearch } from './composables/useLibrarySearch'
 import { useReaderSearch } from './composables/useReaderSearch'
@@ -26,10 +28,11 @@ import { useWordLayout } from './composables/useWordLayout'
 import { useNoteNavigation } from './composables/useNoteNavigation'
 import { Book, ReaderMode, ReaderSettings, deleteBookContent, loadBooks, loadProgress, loadSettings, progressFor, saveBookContent, saveBooks, saveProgress, saveSettings, now, ReadingPosition } from './data/reader'
 import { loadDesktopLibrary } from './data/desktopLibrary'
-import { readChapter } from './data/readChapter'
+import { useSourceCache } from './composables/useSourceCache'
+import { sourceDirectory, useBookUpdates } from './composables/useBookUpdates'
 import { splitReadableLine } from './data/excelLayout'
 import { invokeCommand, isTauriRuntime } from './data/tauri'
-import type { NoteAnchor, SourceSearchBook, ShortcutDefinition } from './data/tauri'
+import type { NoteAnchor, SourceChapter, SourceSearchBook, ShortcutDefinition } from './data/tauri'
 type View = 'library' | 'reader' | 'settings' | 'about'
 type VisibleExcelRow = { index: number; text: string }
 type ImportEvent = { import_id: string; progress: number; message: string }
@@ -41,6 +44,8 @@ const bossKeys = computed(() => shortcuts.value.find(item => item.action === 'to
   ?.shortcut.replace('CommandOrControl', 'Ctrl').split('+') ?? [])
 const view = ref<View>('library')
 const sourceOpen = ref(false)
+const sourceInput = ref<HTMLInputElement | null>(null)
+const { library: sourceLibrary, report: sourceReport, importSource: mergeSourceFile, clearImported } = useSourceImport()
 const selectedBookId = ref<string | null>(null)
 const selectedChapterIndex = ref(0)
 const libraryInput = ref<HTMLInputElement | null>(null)
@@ -85,7 +90,7 @@ let chapterLoadVersion = 0
 const selectedBook = computed(() => books.value.find((book) => book.id === selectedBookId.value) ?? null)
 const currentChapter = computed(() => selectedBook.value?.chapters[selectedChapterIndex.value] ?? null)
 const {
-  paragraphs, paragraphHeights: wordParagraphHeights, paragraphPrefix: wordParagraphPrefix,
+  paragraphs, lineHeight: wordLineHeight, paragraphHeights: wordParagraphHeights, paragraphPrefix: wordParagraphPrefix,
   visibleParagraphs: wordVisibleParagraphs, topSpacer: wordTopSpacer, bottomSpacer: wordBottomSpacer,
   syncViewport: syncWordViewport,
 } = useWordLayout({ chapter: currentChapter, fontScale: computed(() => settings.value.fontScale), readerScroll })
@@ -317,6 +322,7 @@ async function openBook(book: Book, destination?: Destination) {
     selectedChapterIndex.value = index
     if (window.innerWidth <= 900) chapterDirectoryOpen.value = false
     book.lastOpenedAt = now()
+    if (book.newChapters) delete book.newChapters
     saveBooks(books.value)
     view.value = 'reader'
     await nextTick()
@@ -440,47 +446,30 @@ function selectExcelCell(rowIndex: number, column: string) {
 }
 
 function openSourceBrowser() {
+  sourceReport.value = ''
   sourceOpen.value = true
 }
 
-async function addSourceBook(result: SourceSearchBook) {
-  if (!isTauriRuntime()) { showToast('请使用桌面版添加在线书籍'); return }
-  const existing = books.value.find((book) => book.sourceId === result.id)
-  if (existing) { sourceOpen.value = false; await openBook(existing); return }
-  await withActionLoading('加载在线书籍目录', async () => {
-    try {
-      const chapters = await invokeCommand<{ id: string; title: string; words?: string }[]>('source_chapters', { bookId: result.id }) ?? []
-      if (!chapters.length) throw new Error('书源没有返回目录')
-      const timestamp = now()
-      const book: Book = {
-        id: 'source-' + result.id, title: result.title, author: result.author, sourcePath: '在线书源 · 阅读助手', sourceType: 'Source', sourceId: result.id, sourceName: '阅读助手（优+++）', coverUrl: result.cover_url,
-        totalChars: Number(result.words ?? 0), currentPercent: 0, createdAt: timestamp, updatedAt: timestamp, lastOpenedAt: timestamp,
-        chapters: chapters.map((chapter, index) => ({ id: 'source-' + result.id + '-' + chapter.id, index, title: chapter.title, content: '', startOffset: 0, endOffset: Number(chapter.words ?? 0) })),
-      }
-      books.value.unshift(book)
-      saveBooks(books.value)
-      sourceOpen.value = false
-      showToast('已加入《' + book.title + '》，共 ' + book.chapters.length + ' 章')
-      await openBook(book)
-    } catch (error) { showToast(error instanceof Error ? error.message : '加入书库失败') }
-  })
+async function openSourceBook(book: Book) {
+  sourceOpen.value = false
+  await openBook(book)
 }
 
-async function downloadBook(book: Book) {
-  await withActionLoading('下载书籍', async () => {
-    try {
-      await Promise.all(book.chapters.map((chapter) => ensureChapterContent(book, chapter)))
-      const content = book.chapters.map((chapter) => chapter.title + '\n\n' + chapter.content).join('\n\n')
-      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = book.title + '.txt'
-      anchor.click()
-      URL.revokeObjectURL(url)
-      showToast('已下载《' + book.title + '》')
-    } catch (error) { showToast(error instanceof Error ? error.message : '下载失败，请稍后重试') }
-  })
+async function addSourceBook(result: SourceSearchBook, chapters: SourceChapter[]) {
+  try {
+    const timestamp = now()
+    const book: Book = {
+      id: 'source-' + result.id, title: result.title, author: result.author, sourcePath: '在线书源 · 七猫', sourceType: 'Source', sourceId: result.id, sourceName: '七猫', coverUrl: result.cover_url,
+      totalChars: Number(result.words ?? 0), currentPercent: 0, createdAt: timestamp, updatedAt: timestamp, lastOpenedAt: timestamp,
+      contentStorage: 'indexeddb', checkedAt: Date.now(),
+      chapters: sourceDirectory('source-' + result.id, chapters),
+    }
+    const next = [book, ...books.value]
+    saveBooks(next)
+    books.value = next
+    showToast('已加入《' + book.title + '》，共 ' + book.chapters.length + ' 章')
+    await openSourceBook(book)
+  } catch (error) { showToast(error instanceof Error ? error.message : '加入书库失败') }
 }
 
 async function shareCurrentChapter() {
@@ -504,6 +493,7 @@ async function deleteBook(book: Book) {
   await withActionLoading('移除书籍', async () => {
     try {
       if (book.contentStorage === 'tauri') await invokeCommand('delete_book', { bookId: book.id })
+      else if (book.sourceType === 'Source') await sourceCache.clear(book)
       else if (book.contentStorage === 'indexeddb') await deleteBookContent(book.id)
       books.value = books.value.filter((entry) => entry.id !== book.id)
       progress.value = progress.value.filter((entry) => entry.bookId !== book.id)
@@ -538,6 +528,10 @@ function savedPercent(chapter: Book['chapters'][number]) {
 async function setupTauriEvents() {
   if (!isTauriRuntime()) return
   const { listen } = await import('@tauri-apps/api/event')
+  const unlistenExitRequested = await listen('app-exit-requested', async () => {
+    await saveCurrentProgress().catch(() => undefined)
+    await invokeCommand('finalize_exit')
+  })
   const unlistenTrayMode = await listen<ReaderMode>('tray-mode-requested', (event) => {
     void changeMode(event.payload)
   })
@@ -578,10 +572,6 @@ async function setupTauriEvents() {
   const unlistenBackupRestored = await listen('backup-restored', () => {
     void hydrateDesktopLibrary()
   })
-  const unlistenExitRequested = await listen('app-exit-requested', async () => {
-    await saveCurrentProgress().catch(() => undefined)
-    await invokeCommand('finalize_exit')
-  })
   unlistenTray = () => {
     unlistenTrayMode()
     unlistenModeChanged()
@@ -601,11 +591,27 @@ async function hydrateDesktopLibrary() {
   await annotations.load()
 }
 
-const { importing, importProgress, importMessage, activeImportId, encodingDialogOpen, importEncoding, triggerImport, cancelImport, createBackup, restoreShortcutDefaults, triggerRestore, exportOffice, onBackupFileChange, onFileChange, confirmImportEncoding, cancelImportEncoding } = useImporter({
-  books, progress, settings, shortcuts, importInput, backupInput, openBook, hydrateDesktopLibrary, withActionLoading, afterRestore: async () => { await annotations.load() }, showToast,
+const {
+  importFiles, importBusy, importing, importProgress, importMessage, activeImportId, encodingDialogOpen, importEncoding,
+  triggerImport, cancelImport, createBackup, restoreShortcutDefaults, triggerRestore, exportOffice, onBackupFileChange,
+  onFileChange, confirmImportEncoding, cancelImportEncoding,
+} = useImporter({
+  books, progress, settings, shortcuts, importInput, backupInput, sourceInput, openBook, hydrateDesktopLibrary, withActionLoading, afterRestore: async () => { await annotations.load() }, showToast,
+  async importSource(file) {
+    const fromLibrary = !sourceOpen.value
+    await mergeSourceFile(file)
+    if (fromLibrary && view.value === 'library') sourceOpen.value = true
+  },
 })
+const dropTarget = useImportDrop(() => {
+  if (importBusy.value || annotationOpen.value || encodingDialogOpen.value) return null
+  if (sourceOpen.value) return 'sources'
+  return view.value === 'library' ? 'library' : null
+}, importFiles, showToast)
 
-const ensureChapterContent = (book: Book, chapter: Book['chapters'][number]) => readChapter(book, chapter, () => saveBooks(books.value))
+const sourceCache = useSourceCache(books, settings, chapterFor, showToast)
+const { ensureChapterContent, statuses } = sourceCache
+const { online, checking, report: updateReport, failure: updateFailure, check: checkBooks } = useBookUpdates(books, settings)
 
 const { results: librarySearchResults, loading: librarySearchLoading, active: librarySearchActive, error: librarySearchError, openResult: openLibrarySearchResult } = useLibrarySearch({
   query,
@@ -648,6 +654,7 @@ async function prepareChapter(chapter: Book['chapters'][number], mode: ReaderMod
       await ensureChapterContent(book, chapter)
       if (version !== chapterLoadVersion) return
       chapterLoading.value = false
+      if (book.sourceType === 'Source') void sourceCache.preload(book, chapter.index)
       if (mode === 'excel') await loadExcelRows(chapter)
       else {
         await nextTick()
@@ -661,7 +668,7 @@ async function prepareChapter(chapter: Book['chapters'][number], mode: ReaderMod
       }
     } catch (error) {
       if (version !== chapterLoadVersion) return
-      chapterLoadError.value = error instanceof Error ? error.message : '章节读取失败，请重试'
+      chapterLoadError.value = error instanceof Error ? error.message : typeof error === 'string' ? error : '章节读取失败，请重试'
       showToast(chapterLoadError.value)
     } finally {
       if (version === chapterLoadVersion) chapterLoading.value = false
@@ -686,6 +693,14 @@ function handleShortcut(event: KeyboardEvent) {
   }
   if (event.key === 'Escape' && readerSearchOpen.value) { event.preventDefault(); closeReaderSearch(); return }
   if (event.ctrlKey && event.key.toLowerCase() === 'f' && view.value === 'reader') { event.preventDefault(); toggleReaderSearch(); return }
+  if (view.value === 'reader' && readerScroll.value && !isTyping && !readerSearchOpen.value
+    && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+    && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    event.preventDefault()
+    const step = settings.value.readerMode === 'excel' ? excelRowHeight.value : Math.round(wordLineHeight.value)
+    readerScroll.value.scrollTop += event.key === 'ArrowDown' ? step : -step
+    return
+  }
   if (!isTyping && view.value === 'reader' && event.altKey && !event.ctrlKey && !event.shiftKey && event.code === 'ArrowLeft') { event.preventDefault(); moveChapter(-1); return }
   if (!isTyping && view.value === 'reader' && event.altKey && !event.ctrlKey && !event.shiftKey && event.code === 'ArrowRight') { event.preventDefault(); moveChapter(1); return }
   if (event.ctrlKey && event.altKey && event.code === 'Digit1') { event.preventDefault(); changeMode('word') }
@@ -724,6 +739,7 @@ watch(settings, (next) => {
 }, { deep: true })
 watch([currentChapter, () => settings.value.readerMode, view], ([chapter, mode]) => {
   const version = ++chapterLoadVersion
+  sourceCache.stopPrefetch()
   selectedQuote.value = ''
   selectedAnchor.value = null
   highlighted.value = -1
@@ -749,6 +765,11 @@ onBeforeUnmount(() => { excelLoadVersion += 1; window.removeEventListener('keydo
 <template>
   <div class="app-shell" :class="[settings.colorTheme, settings.readerMode, { 'is-compact': settings.compactMode, 'reader-view': view === 'reader', 'word-reader': view === 'reader' && settings.readerMode === 'word', 'excel-reader-view': view === 'reader' && settings.readerMode === 'excel' }]">
     <WindowResizeHandles />
+    <div v-if="dropTarget" class="import-drop" role="status">
+      <AppIcon name="upload" size="32" /><strong>{{ dropTarget === 'sources' ? '松开导入 JSON 书源或书单' : '松开导入书库' }}</strong>
+      <span v-if="dropTarget === 'library'">文档加入我的书库，JSON 导入在线书源</span>
+    </div>
+    <input ref="sourceInput" type="file" multiple accept=".json,application/json" hidden @change="onFileChange" />
     <input ref="backupInput" type="file" accept=".json,application/json" hidden @change="onBackupFileChange" />
     <aside class="side-rail" :class="{ collapsed: compactSidebar }">
       <div class="brand">
@@ -817,32 +838,37 @@ onBeforeUnmount(() => { excelLoadVersion += 1; window.removeEventListener('keydo
         <LibraryToolbar v-model:query="query" v-model:favorite-only="favoriteOnly" v-model:tag-filter="tagFilter"
           v-model:state-filter="stateFilter" v-model:sort-by="sortBy" v-model:library-view="libraryView"
           :count="books.length" :visible-count="matchingBookCount" :available-tags="availableTags"
-          @import="triggerImport" @browse="openSourceBrowser" @reset="resetFilters">
+          @import="triggerImport()" @browse="openSourceBrowser" @reset="resetFilters">
           <ResumeReading v-if="resumeBook && !filtersActive && !librarySearchActive" :book="resumeBook"
             :chapter-index="chapterFor(resumeBook)" @resume="openBook(resumeBook)" />
         </LibraryToolbar>
-        <input ref="importInput" type="file" accept=".txt,.md,.markdown,.html,.htm,.epub,.docx,.xlsx,text/plain,text/markdown,text/html,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden @change="onFileChange" />
+        <div v-if="online.length && isTauriRuntime()" class="library-updates">
+          <span role="status" :title="updateFailure">{{ checking ? '正在检查新章节…' : updateReport || online.length + ' 本在线书籍' }}</span>
+          <button type="button" class="text-button" :disabled="checking" @click="checkBooks()">检查新章节</button>
+        </div>
+        <input ref="importInput" type="file" multiple accept=".json,.txt,.md,.markdown,.html,.htm,.epub,.docx,.xlsx,text/plain,text/markdown,text/html,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden @change="onFileChange" />
         <div v-if="librarySearchActive" class="library-search-meta" role="status" aria-live="polite"><span v-if="librarySearchLoading" class="action-loading-spinner" aria-hidden="true"></span>{{ librarySearchLoading ? '正在检索书名、章节和正文…' : '全文搜索：' + librarySearchResults.length + (librarySearchResults.length >= 30 ? '+ 条结果' : ' 条结果') }}</div>
         <p v-if="librarySearchError" class="library-search-error" role="alert">{{ librarySearchError }}</p>
         <div v-if="librarySearchActive && librarySearchResults.length" class="reader-search-results library-search-results"><button v-for="result in librarySearchResults" :key="result.chapter_id" type="button" class="reader-search-result" @click="openLibrarySearchResult(result)"><span>{{ result.book_title }} · {{ result.chapter_title }}</span><strong>{{ result.excerpt }}</strong></button></div>
-        <div v-if="filteredBooks.length" class="book-grid" :class="{ 'book-list': libraryView === 'list' }"><BookCard v-for="book in filteredBooks" :key="book.id" :book="book" :state="stateFor(book)" @tag="tagFilter = $event" :favorite="annotations.isFavorite(book.id)" :tags="annotations.tagsFor(book.id)" @open="openBook(book)" @favorite="void withActionLoading('保存收藏', () => annotations.toggleFavorite(book.id))" @annotate="openAnnotations(book)" @download="downloadBook(book)" @export="exportOffice(book, $event)" @delete="deleteBook(book)" /></div>
+        <div v-if="filteredBooks.length" class="book-grid" :class="{ 'book-list': libraryView === 'list' }"><BookCard v-for="book in filteredBooks" :key="book.id" :book="book" :state="stateFor(book)" @tag="tagFilter = $event" :favorite="annotations.isFavorite(book.id)" :tags="annotations.tagsFor(book.id)" @open="openBook(book)" @favorite="void withActionLoading('保存收藏', () => annotations.toggleFavorite(book.id))" @annotate="openAnnotations(book)" :cache="statuses[book.id]" @cache="sourceCache.action(book, $event)" @export="exportOffice(book, $event)" @delete="deleteBook(book)" /></div>
         <div v-else-if="!librarySearchResults.length && !librarySearchLoading && !librarySearchError" class="empty-state">
           <div class="empty-mark"><AppIcon name="open-book" size="28" /></div>
           <h2>{{ query ? '没有找到匹配书籍' : filtersActive ? '没有符合筛选的书籍' : '书库还是空的' }}</h2>
-          <p>{{ query ? '换个书名、作者或正文关键词试试。' : filtersActive ? '清除筛选，查看全部书籍。' : '导入文档，开始阅读。' }}</p>
+          <p>{{ query ? '换个书名、作者或正文关键词试试。' : filtersActive ? '清除筛选，查看全部书籍。' : '将文档拖到这里，或点击下方按钮导入。' }}</p>
           <button v-if="query || filtersActive" class="secondary-button" @click="query = ''; resetFilters()">查看全部书籍</button>
-          <button v-else class="primary-button" @click="triggerImport"><AppIcon name="plus" size="17" />导入文档</button>
+          <button v-else class="primary-button" @click="triggerImport()"><AppIcon name="plus" size="17" />导入文档</button>
         </div>
       </section>
 
-      <SourceBrowser v-if="sourceOpen" @close="sourceOpen = false" @add="addSourceBook" />
+      <SourceBrowser v-if="sourceOpen" v-model:mode="settings.sourceMode" :books="books" :library="sourceLibrary" :report="sourceReport" :busy="importBusy"
+        @import="triggerImport(true)" @clear="clearImported" @close="sourceOpen = false" @open="openSourceBook" @add="addSourceBook" />
 
       <section v-if="view === 'reader' && selectedBook" class="reader-page">
         <ReaderToolbar v-model="settings" v-model:directory="chapterDirectoryOpen" :title="selectedBook.title"
-          :has-quote="!!selectedQuote" :favorite="annotations.isFavorite(selectedBook.id)" :online="selectedBook.sourceType === 'Source'"
+          :has-quote="!!selectedQuote" :favorite="annotations.isFavorite(selectedBook.id)" :cache="statuses[selectedBook.id]"
           @back="goToLibrary()" @mode="changeMode" @search="toggleReaderSearch" @share="shareCurrentChapter"
           @annotate="openAnnotations(selectedBook, selectedQuote, selectedAnchor ?? undefined)"
-          @favorite="annotations.toggleFavorite(selectedBook.id)" @download="downloadBook(selectedBook)" />
+          @favorite="annotations.toggleFavorite(selectedBook.id)" @download="sourceCache.action(selectedBook, $event)" />
         <div v-if="readerSearchOpen" class="reader-search-panel" role="dialog" aria-label="检索本书">
           <div class="reader-search-head"><strong>检索本书</strong><button type="button" aria-label="关闭检索" @click="closeReaderSearch">×</button></div>
           <div class="reader-search-input"><AppIcon name="search" size="16" /><input ref="readerSearchInput" v-model="readerSearchQuery" placeholder="输入关键词" aria-label="检索关键词" @keydown.enter="searchCurrentBook" @keydown.escape="closeReaderSearch" /><button type="button" @click="searchCurrentBook">检索</button></div>

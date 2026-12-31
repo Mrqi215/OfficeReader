@@ -13,10 +13,10 @@ import {
 } from '../data/reader'
 import { invokeCommand, isTauriRuntime } from '../data/tauri'
 import type { RuntimeBook } from '../data/tauri'
+import type { ImportFile } from '../data/sourceLibrary'
 
-type ImportEvent = { import_id: string; progress: number; message: string }
 type ShortcutDefinition = { action: string; shortcut: string; enabled: boolean }
-type PendingImport = { sourcePath: string; fileName: string }
+const extensions = ['txt', 'md', 'markdown', 'html', 'htm', 'epub', 'docx', 'xlsx', 'json']
 
 type ImporterOptions = {
   books: Ref<Book[]>
@@ -25,6 +25,8 @@ type ImporterOptions = {
   shortcuts: Ref<ShortcutDefinition[]>
   importInput: Ref<HTMLInputElement | null>
   backupInput: Ref<HTMLInputElement | null>
+  sourceInput: Ref<HTMLInputElement | null>
+  importSource: (file: ImportFile) => Promise<void>
   openBook: (book: Book) => Promise<void>
   hydrateDesktopLibrary: () => Promise<void>
   afterRestore?: () => Promise<void>
@@ -39,83 +41,70 @@ export function useImporter(options: ImporterOptions) {
   const activeImportId = ref('')
   const encodingDialogOpen = ref(false)
   const importEncoding = ref('gb18030')
-  const pendingImport = ref<PendingImport | null>(null)
+  const importBusy = ref(false)
+  let chooseEncoding: ((value?: string) => void) | undefined
 
-  function fileNameFromPath(sourcePath: string) {
-    return sourcePath.split(/[\\/]/).pop() || '未命名书籍.txt'
+  function finishEncoding(value?: string) {
+    encodingDialogOpen.value = false
+    chooseEncoding?.(value)
+    chooseEncoding = undefined
   }
 
-  async function importDesktopFile(sourcePath: string, fileName: string, encoding = 'utf-8') {
-    try {
-      const title = fileName.replace(/\.[^.]+$/, '')
-      const duplicates = await invokeCommand<{ book: RuntimeBook; reasons: string[] }[]>('find_duplicate_books', { sourcePath, title, author: null }) ?? []
-      let duplicateAction: 'update' | 'new' | 'cancel' | undefined
-      if (duplicates.length) {
-        const first = duplicates[0]
-        const update = window.confirm('检测到可能重复的书籍：' + first.book.title + '\n原因：' + first.reasons.join('、') + '\n\n点击“确定”更新原书，点击“取消”后再选择是否作为新书导入。')
-        if (update) duplicateAction = 'update'
-        else if (window.confirm('是否仍然作为新书导入？')) duplicateAction = 'new'
-        else duplicateAction = 'cancel'
-      }
+  async function importDesktopFile(sourcePath: string, fileName: string) {
+    const title = fileName.replace(/\.[^.]+$/, '')
+    const duplicates = await invokeCommand<{ book: RuntimeBook; reasons: string[] }[]>('find_duplicate_books', { sourcePath, title, author: null }) ?? []
+    let duplicateAction: 'update' | 'new' | undefined
+    if (duplicates.length) {
+      const first = duplicates[0]
+      const update = window.confirm('检测到可能重复的书籍：' + first.book.title + '\n原因：' + first.reasons.join('、') + '\n\n点击“确定”更新原书，点击“取消”后再选择是否作为新书导入。')
+      if (update) duplicateAction = 'update'
+      else if (window.confirm('是否仍然作为新书导入？')) duplicateAction = 'new'
+      else throw new Error('导入已取消')
+    }
+
+    async function run(encoding: string) {
       const importId = 'import-' + Date.now()
       activeImportId.value = importId
       importing.value = true
       importProgress.value = 0
-      importMessage.value = '准备导入'
-      const imported = await invokeCommand<{ book: RuntimeBook; chapter_count: number }>('import_book', { sourcePath, importId, duplicateAction, encoding })
-      if (!imported) return
-      await options.hydrateDesktopLibrary()
-      const importedBook = options.books.value.find((book) => book.id === imported.book.id)
-      if (importedBook) await options.openBook(importedBook)
-      pendingImport.value = null
-      encodingDialogOpen.value = false
-      options.showToast('已从本机导入文档')
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      if (encoding === 'utf-8' && message.includes('文件编码无法识别')) {
-        pendingImport.value = { sourcePath, fileName }
-        importEncoding.value = 'gb18030'
-        encodingDialogOpen.value = true
-        options.showToast('无法按 UTF-8 读取，请选择文件编码后重试')
-        return
+      importMessage.value = '准备导入 ' + fileName
+      try {
+        return await invokeCommand<{ book: RuntimeBook }>('import_book', { sourcePath, importId, duplicateAction, encoding })
+      } finally {
+        importing.value = false
+        activeImportId.value = ''
       }
-      throw error
-    } finally {
-      importing.value = false
-      activeImportId.value = ''
     }
-  }
 
-  async function confirmImportEncoding() {
-    const pending = pendingImport.value
-    if (!pending) {
-      encodingDialogOpen.value = false
-      return
-    }
-    encodingDialogOpen.value = false
+    let imported
     try {
-      await importDesktopFile(pending.sourcePath, pending.fileName, importEncoding.value)
+      imported = await run('utf-8')
     } catch (error) {
-      options.showToast('导入失败：' + (error instanceof Error ? error.message : '请检查编码设置'))
+      if (!String(error).includes('文件编码无法识别')) throw error
+      importEncoding.value = 'gb18030'
+      encodingDialogOpen.value = true
+      const encoding = await new Promise<string | undefined>(resolve => { chooseEncoding = resolve })
+      if (!encoding) throw new Error('导入已取消')
+      imported = await run(encoding)
     }
+    if (!imported) throw new Error('未收到导入结果')
+    return imported.book.id
   }
 
-  function cancelImportEncoding() {
-    encodingDialogOpen.value = false
-    pendingImport.value = null
-  }
-
-  async function triggerImport() {
+  async function triggerImport(sourcesOnly = false) {
+    if (importBusy.value) return
     if (!isTauriRuntime()) {
-      options.importInput.value?.click()
+      const input = sourcesOnly ? options.sourceInput : options.importInput
+      input.value?.click()
       return
     }
     try {
       const { open } = await import('@tauri-apps/plugin-dialog')
-      const selected = await open({ title: '选择小说文档', multiple: false, filters: [{ name: '小说文档', extensions: ['txt', 'md', 'markdown', 'html', 'htm', 'epub', 'docx', 'xlsx'] }] })
-      if (typeof selected === 'string') await importDesktopFile(selected, fileNameFromPath(selected))
+      const selected = await open({ title: sourcesOnly ? '导入 JSON' : '选择文档或书源', multiple: true,
+        filters: [{ name: sourcesOnly ? 'JSON 书源或书单' : '文档与书源', extensions: sourcesOnly ? ['json'] : extensions }] })
+      if (selected) await importFiles(Array.isArray(selected) ? selected : [selected], sourcesOnly)
     } catch (error) {
-      options.showToast(error instanceof Error ? '选择文件失败：' + error.message : '选择文件失败')
+      options.showToast('选择文件失败：' + String(error))
     }
   }
 
@@ -340,39 +329,77 @@ export function useImporter(options: ImporterOptions) {
     if (snapshot.notes) localStorage.setItem('office-reader.notes.v1', JSON.stringify(snapshot.notes))
   }
 
-  async function onFileChange(event: Event) {
-    const input = event.target as HTMLInputElement
-    const file = input.files?.[0]
-    if (!file) return
+  async function importBrowserFile(file: File) {
+    if (/\.(epub|docx|xlsx)$/i.test(file.name)) throw new Error('EPUB、DOCX 和 XLSX 需要在桌面版中导入')
+    const text = await file.text()
+    if (!text.trim()) throw new Error('文件没有可读取的正文')
+    const book = makeBook(text, file.name)
+    await saveBookContent(book)
+    book.contentStorage = 'indexeddb'
+    book.chapters.forEach(chapter => { chapter.content = '' })
+    const next = [book, ...options.books.value]
+    saveBooks(next)
+    options.books.value = next
+    return book.id
+  }
+
+  async function importFiles(files: ImportFile[], sourcesOnly = false) {
+    if (importBusy.value || !files.length) return
+    importBusy.value = true
+    const errors: string[] = []
+    let bookId: string | undefined
+    let refresh = false
     try {
-      const nativePath = (file as File & { path?: string }).path
-      if (nativePath && isTauriRuntime()) {
-        await importDesktopFile(nativePath, file.name)
-        return
+      // Finish desktop document prompts before opening the online source dialog.
+      const queue = files.map(file => {
+        const name = typeof file === 'string' ? file.split(/[\\/]/).pop()! : file.name
+        return { file, name, extension: name.match(/\.([^.]+)$/)?.[1].toLowerCase() }
+      })
+      queue.sort((a, b) => Number(a.extension === 'json') - Number(b.extension === 'json'))
+      for (const { file, name, extension } of queue) {
+        try {
+          if (extension === 'json') {
+            await options.withActionLoading('导入书源', () => options.importSource(file))
+          } else if (sourcesOnly) {
+            throw new Error('请在书库中导入文档，此处只接受 JSON')
+          } else if (!extension || !extensions.includes(extension)) {
+            throw new Error('不支持此文件格式')
+          } else if (typeof file === 'string') {
+            bookId = await importDesktopFile(file, name)
+            refresh = true
+          } else {
+            bookId = await options.withActionLoading('导入文档', () => importBrowserFile(file))
+          }
+        } catch (error) {
+          errors.push(name + '：' + (error instanceof Error ? error.message : String(error)))
+        }
       }
-      if (/\.epub$/i.test(file.name)) {
-        options.showToast('EPUB 导入需要桌面版运行时')
-        return
+      if (refresh) await options.hydrateDesktopLibrary()
+      if (files.length > 1) {
+        options.showToast('已导入 ' + (files.length - errors.length) + ' 个文件' + (errors.length ? '，跳过 ' + errors.length + ' 个。' + errors[0] : ''))
+      } else if (errors.length) options.showToast(errors[0])
+      else if (bookId) {
+        const book = options.books.value.find(entry => entry.id === bookId)
+        if (book) {
+          options.showToast('已导入《' + book.title + '》，识别 ' + book.chapters.length + ' 个章节')
+          await options.openBook(book)
+        }
       }
-      if (/\.(docx|xlsx)$/i.test(file.name)) {
-        options.showToast('DOCX/XLSX 导入需要桌面版运行时')
-        return
-      }
-      const text = await file.text()
-      if (!text.trim()) { options.showToast('文件没有可读取的正文'); return }
-      const book = makeBook(text, file.name)
-      await saveBookContent(book)
-      book.contentStorage = 'indexeddb'
-      book.chapters.forEach((chapter) => { chapter.content = '' })
-      options.books.value.unshift(book)
-      saveBooks(options.books.value)
-      options.showToast('已导入《' + book.title + '》，识别 ' + book.chapters.length + ' 个章节')
-      await options.openBook(book)
     } catch (error) {
-      options.showToast(error instanceof Error ? '导入失败：' + error.message : '导入失败，请确认文件编码和内容')
+      options.showToast('书库加载失败：' + String(error))
     } finally {
-      input.value = ''
+      importBusy.value = false
     }
+  }
+
+  function onFileChange(event: Event) {
+    const input = event.target as HTMLInputElement
+    const files = Array.from(input.files ?? [], file => {
+      const path = (file as File & { path?: string }).path
+      return path && isTauriRuntime() ? path : file
+    })
+    input.value = ''
+    return importFiles(files, input === options.sourceInput.value)
   }
 
   return { importing, importProgress, importMessage, activeImportId, encodingDialogOpen, importEncoding, triggerImport, cancelImport,
@@ -381,6 +408,6 @@ export function useImporter(options: ImporterOptions) {
     triggerRestore: () => options.withActionLoading('恢复备份', triggerRestore),
     exportOffice: (book: Book, format: 'docx' | 'xlsx') => options.withActionLoading('导出文档', () => exportOffice(book, format)),
     onBackupFileChange: (event: Event) => options.withActionLoading('恢复备份', () => onBackupFileChange(event)),
-    onFileChange: (event: Event) => options.withActionLoading('导入文档', () => onFileChange(event)),
-    confirmImportEncoding, cancelImportEncoding }
+    onFileChange, importFiles, importBusy,
+    confirmImportEncoding: () => finishEncoding(importEncoding.value), cancelImportEncoding: () => finishEncoding() }
 }

@@ -2409,11 +2409,12 @@ dependencies = [
 
 [[package]]
 name = "office-reader"
-version = "0.0.3"
+version = "0.0.1"
 dependencies = [
  "chrono",
  "encoding_rs",
  "epub",
+ "gtk",
  "reader-core",
  "reader-platform",
  "reqwest 0.12.28",
@@ -2425,6 +2426,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tauri-plugin-fs",
  "tauri-plugin-global-shortcut",
  "tokio",
  "zip",

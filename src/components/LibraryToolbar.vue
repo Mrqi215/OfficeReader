@@ -18,7 +18,7 @@ const libraryView = defineModel<'grid' | 'list'>('libraryView', { required: true
     <div class="library-title"><h1>我的书库</h1><span>{{ query || favoriteOnly || tagFilter || stateFilter !== 'all' ? `${props.visibleCount} / ${props.count} 本` : `${props.count} 本` }}</span></div>
     <div class="heading-actions">
       <button class="secondary-button" type="button" @click="emit('browse')"><AppIcon name="search" size="16" />书源搜索</button>
-      <button class="primary-button" type="button" title="导入 TXT、Markdown、HTML、EPUB、DOCX 或 XLSX" @click="emit('import')"><AppIcon name="plus" size="17" />导入文档</button>
+      <button class="primary-button" type="button" title="点击选择或拖入 TXT、Markdown、HTML、EPUB、DOCX、XLSX 和 JSON 书源" @click="emit('import')"><AppIcon name="plus" size="17" />导入文档</button>
     </div>
   </header>
   <slot />

@@ -1,6 +1,6 @@
 import { nextTick, onBeforeUnmount, onMounted, type Ref } from 'vue'
 
-const focusable = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]'
+const focusable = 'summary, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]'
 
 export function useDialogFocus(panel: Ref<HTMLElement | null>, close: () => void) {
   let previous: HTMLElement | null = null

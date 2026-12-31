@@ -5,11 +5,11 @@ mod office;
 mod office_commands;
 mod shortcuts;
 mod sources;
+mod storage;
 mod update_network;
 mod updater;
 use reader_core::DbState;
 
-use std::fs;
 use tauri::{
     image::Image,
     menu::{MenuBuilder, MenuItem, MenuItemBuilder},
@@ -26,10 +26,31 @@ pub struct TrayModeState {
     pub switch: MenuItem<tauri::Wry>,
 }
 
+#[cfg(target_os = "linux")]
+fn bring_to_front(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use gtk::prelude::GtkWindowExt;
+
+    // GTK restores asynchronously, so an immediate set_focus can still see a minimized window.
+    window.gtk_window()?.present();
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn bring_to_front(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.show()?;
+    if window.is_minimized()? {
+        window.unminimize()?;
+    }
+    window.set_focus()
+}
+
 fn persist_window_state(window: &tauri::Window<tauri::Wry>) {
     let Some(state) = window.app_handle().try_state::<DbState>() else {
         return;
     };
+    if window.is_minimized().unwrap_or(false) {
+        return;
+    }
     let position = window.outer_position().ok();
     let size = window.inner_size().ok();
     let maximized = window.is_maximized().ok();
@@ -55,6 +76,9 @@ pub fn persist_webview_window_state(window: &tauri::WebviewWindow<tauri::Wry>) {
     let Some(state) = window.app_handle().try_state::<DbState>() else {
         return;
     };
+    if window.is_minimized().unwrap_or(false) {
+        return;
+    }
     let position = window.outer_position().ok();
     let size = window.inner_size().ok();
     let maximized = window.is_maximized().ok();
@@ -97,15 +121,23 @@ fn register_default_shortcuts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> b
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
-            fs::create_dir_all(&data_dir)?;
-            let db_path = data_dir.join("office-reader.sqlite");
+            let storage = storage::Storage::locate(app)?;
+            let db_path = storage.directory.join("office-reader.sqlite");
             let database = DbState::open(&db_path).map_err(|error| error.to_string())?;
             app.manage(database);
             app.manage(commands::ImportManager::default());
             app.manage(shortcuts::ShortcutRegistry::default());
+
+            let mut main =
+                tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+            if storage.portable {
+                main = main.data_directory(storage.directory.join("WebView"));
+            }
+            app.manage(storage);
+            main.build()?;
 
             let stored_shortcuts = reader_core::db::list_shortcuts(
                 &*app
@@ -160,8 +192,7 @@ pub fn run() {
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "show" | "library" => {
                         if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
+                            let _ = bring_to_front(&window);
                         }
                     }
                     "switch-mode" => {
@@ -182,8 +213,7 @@ pub fn run() {
                                 .unwrap_or_else(|| "word".into());
                             let target = if mode == "excel" { "word" } else { "excel" };
                             let _ = window.emit("tray-mode-requested", target);
-                            let _ = window.show();
-                            let _ = window.set_focus();
+                            let _ = bring_to_front(&window);
                         }
                     }
                     "quit" => {
@@ -199,8 +229,7 @@ pub fn run() {
                     } = event
                     {
                         if let Some(window) = tray.app_handle().get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
+                            let _ = bring_to_front(&window);
                         }
                     }
                 })
@@ -216,7 +245,9 @@ pub fn run() {
                     &*state.0.lock().map_err(|error| error.to_string())?,
                 )
                 .map_err(|error| error.to_string())?;
-                let _ = window.set_always_on_top(settings.always_on_top);
+                if settings.always_on_top {
+                    window.set_always_on_top(true)?;
+                }
                 let _ = window.set_title(if settings.reader_mode == "excel" {
                     "Office Reader · Excel 模式"
                 } else {
@@ -243,6 +274,8 @@ pub fn run() {
                 if settings.window_maximized {
                     let _ = window.maximize();
                 }
+                // Activate once after restoring geometry, without pinning the window.
+                bring_to_front(&window)?;
                 if let Some(tray) = app.try_state::<TrayModeState>() {
                     let _ = tray.current.set_text(if settings.reader_mode == "excel" {
                         "当前模式：Excel"
@@ -286,7 +319,6 @@ pub fn run() {
                 persist_window_state(window);
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
                 persist_window_state(window);
                 let close_to_tray = window
                     .app_handle()
@@ -302,10 +334,11 @@ pub fn run() {
                     })
                     .unwrap_or(true);
                 if close_to_tray {
+                    api.prevent_close();
                     let _ = window.hide();
-                } else {
-                    let _ = window.hide();
-                    let _ = window.app_handle().emit("app-exit-requested", ());
+                } else if window.app_handle().emit("app-exit-requested", ()).is_ok() {
+                    // Let the reader flush progress and call finalize_exit before closing.
+                    api.prevent_close();
                 }
             }
         })
@@ -347,6 +380,9 @@ pub fn run() {
             shortcuts::update_shortcut,
             commands::toggle_window,
             commands::set_window_state,
+            sources::read_source_json,
+            storage::storage_info,
+            sources::source_probe,
             sources::source_catalog,
             sources::source_search,
             sources::source_chapters,

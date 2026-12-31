@@ -12,6 +12,7 @@ export function useWordLayout(options: {
   const headingHeight = shallowRef(190)
   const paragraphs = computed(() => options.chapter.value?.content.split(/\n\s*\n/).map((text) => text.trim()).filter(Boolean) ?? [])
   const fontSize = computed(() => ({ small: 16, medium: 18, large: 21 })[options.fontScale.value])
+  const lineHeight = computed(() => fontSize.value * 2.08)
   const paragraphWidths = computed(() => paragraphs.value.map((paragraph) => {
     let width = 0
     for (const character of paragraph) width += character.codePointAt(0)! > 255 ? 1 : .55
@@ -19,7 +20,7 @@ export function useWordLayout(options: {
   }))
   const paragraphHeights = computed(() => paragraphWidths.value.map((width) => {
     const lines = Math.max(1, Math.ceil(width * fontSize.value * 1.02 / contentWidth.value))
-    return lines * fontSize.value * 2.08 + fontSize.value * 2
+    return lines * lineHeight.value + fontSize.value * 2
   }))
   const paragraphPrefix = computed(() => {
     const prefix = [0]
@@ -92,5 +93,5 @@ export function useWordLayout(options: {
     }
   }, { flush: 'post' })
   onBeforeUnmount(() => observer?.disconnect())
-  return { paragraphs, paragraphHeights, paragraphPrefix, visibleParagraphs, topSpacer, bottomSpacer, syncViewport }
+  return { paragraphs, lineHeight, paragraphHeights, paragraphPrefix, visibleParagraphs, topSpacer, bottomSpacer, syncViewport }
 }

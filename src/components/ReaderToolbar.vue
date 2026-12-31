@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { CacheStatus } from '../composables/useSourceCache'
 import type { ReaderMode, ReaderSettings } from '../data/reader'
 import AppIcon from './AppIcon.vue'
 import WindowControls from './WindowControls.vue'
 
 const settings = defineModel<ReaderSettings>({ required: true })
 const directory = defineModel<boolean>('directory', { required: true })
-defineProps<{ title: string; favorite: boolean; hasQuote: boolean; online: boolean }>()
+const props = defineProps<{ title: string; favorite: boolean; hasQuote: boolean; cache?: CacheStatus }>()
+const downloading = computed(() => props.cache?.state === 'running' || props.cache?.state === 'queued')
+const downloadAction = computed(() => downloading.value ? 'pause' : props.cache?.state === 'idle' ? 'txt' : 'resume')
 const emit = defineEmits<{
-  back: []; mode: [mode: ReaderMode]; search: []; annotate: []; favorite: []; share: []; download: []
+  back: []; mode: [mode: ReaderMode]; search: []; annotate: []; favorite: []; share: []; download: [action: 'pause' | 'resume' | 'txt']
 }>()
 const excel = computed(() => settings.value.readerMode === 'excel')
 const fonts = ['宋体', '微软雅黑', '等线', '黑体', '楷体']
@@ -72,7 +75,7 @@ function toggleDirectory() {
         <AppIcon name="edit" />{{ hasQuote ? '摘录笔记' : '笔记' }}
       </button>
       <button class="reader-favorite" :title="favorite ? '取消收藏' : '加入收藏'" :aria-pressed="favorite" @click="emit('favorite')"><AppIcon name="star" /><span>{{ favorite ? '已收藏' : '收藏' }}</span></button>
-      <button v-if="online" title="下载 TXT" @click="emit('download')"><AppIcon name="download" /><span>下载</span></button>
+      <button v-if="cache" :title="downloadAction === 'txt' ? '下载 TXT' : '已缓存 ' + cache.count + ' 章'" @click="emit('download', downloadAction)"><AppIcon name="download" /><span>{{ downloading ? '暂停' : downloadAction === 'txt' ? '下载' : '续传' }}</span></button>
       <button :title="settings.colorTheme === 'light' ? '切换深色' : '切换浅色'" @click="settings.colorTheme = settings.colorTheme === 'light' ? 'dark' : 'light'"><AppIcon :name="settings.colorTheme === 'light' ? 'moon' : 'sun'" /><span>{{ settings.colorTheme === 'light' ? '深色' : '浅色' }}</span></button>
     </div>
   </div>

@@ -156,3 +156,20 @@
   .search-field kbd { display: none; }
   .top-bar .search-field { min-width: 0; width: min(60%, 320px); }
 }
+
+.import-drop { position: fixed; inset: 12px; z-index: 110; display: grid; place-content: center; justify-items: center; gap: 8px; pointer-events: none; border: 2px dashed var(--blue); border-radius: var(--radius); background: var(--surface); opacity: .95; color: var(--blue); }
+.import-drop strong { font-size: 18px; }
+.import-drop span { color: var(--text-muted); }
+
+.library-updates, .cache-line { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: var(--text-muted); font-size: 12px; }
+.library-updates { justify-content: flex-end; margin: -5px 0 14px; }
+.library-updates button { font-size: inherit; }
+.book-cache { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cache-line { justify-content: space-between; gap: 7px; font-variant-numeric: tabular-nums; }
+.cache-line + .cache-line { margin-top: 8px; }
+.cache-line select { min-width: 90px; flex: 1; padding: 4px; border-radius: 4px; border: 1px solid var(--line); color: var(--text); background: var(--surface); }
+.cache-line button { padding: 5px 8px; border-radius: 4px; color: var(--blue); background: var(--blue-soft); }
+.cache-line strong { color: var(--blue); }
+.cache-line progress { flex: 1; min-width: 60px; width: 80px; height: 6px; accent-color: var(--blue); }
+.book-list .book-cache { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; grid-column: 1 / -1; margin: 10px 0 0 60px; }
+.book-list .cache-line + .cache-line { margin: 0; }

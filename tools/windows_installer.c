@@ -100,6 +100,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
         remove_temp_directory(temp_directory, executable, loader);
         return 1;
     }
+    // Pass the launcher's foreground permission to the actual UI process.
+    AllowSetForegroundWindow(process.dwProcessId);
     CloseHandle(process.hThread);
     WaitForSingleObject(process.hProcess, INFINITE);
     CloseHandle(process.hProcess);

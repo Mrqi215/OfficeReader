@@ -18,6 +18,9 @@ export interface Book {
   sourceType: 'TXT' | 'Markdown' | 'HTML' | 'EPUB' | 'DOCX' | 'XLSX' | 'Demo' | 'Source'
   sourceId?: string
   sourceName?: string
+  newChapters?: number
+  checkedAt?: number
+  cachePlan?: { start: number; end: number; txt: boolean }
   coverUrl?: string
   totalChars: number
   currentPercent: number
@@ -53,6 +56,9 @@ export interface ReaderSettings {
   alwaysOnTop: boolean
   autoSave: boolean
   closeToTray: boolean
+  sourceMode: 'auto' | 'direct' | 'system'
+  preloadChapters: boolean
+  checkBookUpdates: boolean
   updateProxyMode: 'auto' | 'manual'
   updateProxy: string
 }
@@ -172,6 +178,17 @@ export async function loadChapterContent(bookId: string, chapterId: string): Pro
   })
 }
 
+// Read the index without loading thousands of chapter bodies into memory.
+export async function cachedChapterIds(bookId: string): Promise<Set<string>> {
+  const database = await openContentDatabase()
+  return new Promise((resolve, reject) => {
+    const store = database.transaction(CONTENT_STORE, 'readonly').objectStore(CONTENT_STORE)
+    const request = store.index('bookId').getAllKeys(bookId)
+    request.onsuccess = () => resolve(new Set(request.result.map(key => String(key).slice(bookId.length + 1))))
+    request.onerror = () => reject(request.error ?? new Error('无法读取缓存目录'))
+  })
+}
+
 export async function deleteBookContent(bookId: string) {
   const database = await openContentDatabase()
   await new Promise<void>((resolve, reject) => {
@@ -194,7 +211,8 @@ export function saveProgress(progress: ReadingPosition[]) { writeJson(PROGRESS_K
 export function loadSettings(): ReaderSettings {
   const defaults: ReaderSettings = { readerMode: 'excel', colorTheme: 'light', fontScale: 'medium',
     wordFontFamily: '', textBold: false, textItalic: false, textUnderline: false, textAlign: 'left',
-    excelFontFamily: '宋体', excelFontSize: 12, compactMode: false, alwaysOnTop: false, closeToTray: true, autoSave: true, updateProxyMode: 'auto', updateProxy: '' }
+    excelFontFamily: '宋体', excelFontSize: 12, compactMode: false, alwaysOnTop: false, closeToTray: true, autoSave: true,
+    sourceMode: 'auto', preloadChapters: true, checkBookUpdates: true, updateProxyMode: 'auto', updateProxy: '' }
   return { ...defaults, ...readJson<Partial<ReaderSettings>>(SETTINGS_KEY, {}) }
 }
 export function saveSettings(settings: ReaderSettings) { writeJson(SETTINGS_KEY, settings) }

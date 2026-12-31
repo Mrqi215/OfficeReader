@@ -332,7 +332,11 @@ pub fn update_settings(
     db::save_settings(&connection, &next).map_err(|e| e.to_string())?;
     drop(connection);
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_always_on_top(next.always_on_top);
+        if current.always_on_top != next.always_on_top {
+            window
+                .set_always_on_top(next.always_on_top)
+                .map_err(|e| e.to_string())?;
+        }
         if let Some(mode) = match next.reader_mode.as_str() {
             "word" => Some(ReaderMode::Word),
             "excel" => Some(ReaderMode::Excel),
@@ -592,12 +596,13 @@ pub fn toggle_window(app: AppHandle) -> Result<bool, String> {
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "主窗口不存在".to_string())?;
-    if window.is_visible().map_err(|e| e.to_string())? {
+    if window.is_visible().map_err(|e| e.to_string())?
+        && !window.is_minimized().map_err(|e| e.to_string())?
+    {
         window.hide().map_err(|e| e.to_string())?;
         Ok(false)
     } else {
-        window.show().map_err(|e| e.to_string())?;
-        window.set_focus().map_err(|e| e.to_string())?;
+        crate::bring_to_front(&window).map_err(|e| e.to_string())?;
         Ok(true)
     }
 }

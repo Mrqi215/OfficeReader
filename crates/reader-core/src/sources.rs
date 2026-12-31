@@ -49,9 +49,22 @@ pub struct QimaoClient {
 
 impl QimaoClient {
     pub fn new() -> Result<Self, crate::CoreError> {
-        let client = Client::builder()
+        Self::build(false)
+    }
+
+    pub fn direct() -> Result<Self, crate::CoreError> {
+        Self::build(true)
+    }
+
+    fn build(direct: bool) -> Result<Self, crate::CoreError> {
+        let mut builder = Client::builder();
+        if direct {
+            builder = builder.no_proxy();
+        }
+        let client = builder
             .user_agent("OfficeReader/0.1")
-            .timeout(Duration::from_secs(20))
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(12))
             .build()
             .map_err(|error| crate::CoreError::Source(format!("书源客户端初始化失败：{error}")))?;
         Ok(Self { client })
@@ -63,14 +76,13 @@ impl QimaoClient {
             let response = self
                 .client
                 .get(url)
+                .timeout(Duration::from_secs(6))
                 .send()
-                .map_err(|error| source_request_error(url, error))?;
-            let response = response
-                .error_for_status()
-                .map_err(|error| source_request_error(url, error))?;
+                .map_err(source_request_error)?;
+            let response = response.error_for_status().map_err(source_request_error)?;
             let sources = response
                 .json::<Vec<Value>>()
-                .map_err(|error| source_parse_error(url, error))?;
+                .map_err(source_request_error)?;
             output.extend(sources.into_iter().map(parse_catalog_entry));
         }
         Ok(output)
@@ -128,13 +140,9 @@ impl QimaoClient {
             .headers(qimao_header_map()?)
             .query(&signed_query(params))
             .send()
-            .map_err(|error| source_request_error(url, error))?;
-        let response = response
-            .error_for_status()
-            .map_err(|error| source_request_error(url, error))?;
-        response
-            .json()
-            .map_err(|error| source_parse_error(url, error))
+            .map_err(source_request_error)?;
+        let response = response.error_for_status().map_err(source_request_error)?;
+        response.json().map_err(source_request_error)
     }
 }
 
@@ -150,12 +158,17 @@ fn qimao_header_map() -> Result<HeaderMap, crate::CoreError> {
     Ok(headers)
 }
 
-fn source_request_error(url: &str, error: reqwest::Error) -> crate::CoreError {
-    crate::CoreError::Source(format!("书源请求失败（{url}）：{error}"))
-}
-
-fn source_parse_error(url: &str, error: reqwest::Error) -> crate::CoreError {
-    crate::CoreError::Source(format!("书源响应解析失败（{url}）：{error}"))
+fn source_request_error(error: reqwest::Error) -> crate::CoreError {
+    let message = if error.is_timeout() {
+        "请求超时，请检查网络后重试".into()
+    } else if let Some(status) = error.status() {
+        format!("服务返回 HTTP {}，请稍后重试", status.as_u16())
+    } else if error.is_decode() {
+        "返回的数据格式不正确，请稍后重试".into()
+    } else {
+        "无法连接书源，请检查网络后重试".into()
+    };
+    crate::CoreError::Source(message)
 }
 
 fn parse_catalog_entry(source: Value) -> SourceCatalogEntry {
@@ -169,7 +182,9 @@ fn parse_catalog_entry(source: Value) -> SourceCatalogEntry {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    let supported = url.contains("api-bc.wtzw.com");
+    let supported = reqwest::Url::parse(&url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https") && url.host_str() == Some("api-bc.wtzw.com")
+    });
     SourceCatalogEntry {
         name,
         url,
@@ -182,7 +197,7 @@ fn parse_catalog_entry(source: Value) -> SourceCatalogEntry {
         reason: if supported {
             "已适配搜索、目录和正文".into()
         } else {
-            "该书源包含自定义脚本，暂未启用".into()
+            "暂未适配，不执行自定义脚本".into()
         },
     }
 }

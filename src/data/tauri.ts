@@ -72,6 +72,8 @@ export interface RuntimeNote {
   updated_at: string
 }
 
+export type SourceChapter = { id: string; title: string; words?: string }
+
 export type SourceSearchBook = {
   id: string
   title: string
