@@ -1,33 +1,25 @@
-import { nextTick } from 'vue'
+import type { Ref } from 'vue'
 import type { Book } from '../data/reader'
 import type { RuntimeNote } from '../data/tauri'
+import type { Destination } from './useReaderLocator'
 
 type Options = {
-  selectedBook: Readonly<{ value: Book | null }>
-  selectChapter: (index: number) => void
-  ensureChapterContent: (book: Book, chapter: Book['chapters'][number]) => Promise<void>
-  locate: (result: { matchOffset: number }, book: Book, chapter: Book['chapters'][number]) => void
+  annotationBook: Ref<Book | null>
+  openBook: (book: Book, destination: Destination) => Promise<void>
   close: () => void
   showToast: (message: string) => void
 }
 
 export function useNoteNavigation(options: Options) {
   async function locateNote(note: RuntimeNote) {
-    const book = options.selectedBook.value
-    if (!book || !note.chapter_id || note.char_offset == null) return
-    const chapterIndex = book.chapters.findIndex((chapter) => chapter.id === note.chapter_id)
-    if (chapterIndex < 0) return
-    const chapter = book.chapters[chapterIndex]
-    options.selectChapter(chapterIndex)
-    try {
-      await options.ensureChapterContent(book, chapter)
-      await nextTick()
-      options.locate({ matchOffset: note.char_offset + chapter.title.length + 1 }, book, chapter)
-      options.close()
-    } catch (error) {
-      options.showToast(error instanceof Error ? error.message : '无法定位笔记原文')
+    const book = options.annotationBook.value
+    if (!book || book.id !== note.book_id || !note.chapter_id) return
+    if (!book.chapters.some(chapter => chapter.id === note.chapter_id)) {
+      options.showToast('笔记对应的章节已不在书中')
+      return
     }
+    options.close()
+    await options.openBook(book, { chapterId: note.chapter_id, offset: note.char_offset ?? undefined })
   }
-
   return { locateNote }
 }

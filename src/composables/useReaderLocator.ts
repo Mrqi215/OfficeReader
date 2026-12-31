@@ -1,80 +1,83 @@
+import { shallowRef, type Ref } from 'vue'
 import type { Book, ReaderMode } from '../data/reader'
 
-type ReadonlyValue<T> = { readonly value: T }
-
 type ReaderLocatorOptions = {
-  readerScroll: ReadonlyValue<HTMLElement | null>
-  selectedBook: ReadonlyValue<Book | null>
-  currentChapter: ReadonlyValue<Book['chapters'][number] | null>
-  readerMode: ReadonlyValue<ReaderMode>
-  wordParagraphHeights: ReadonlyValue<number[]>
-  wordParagraphPrefix: ReadonlyValue<number[]>
-  excelLoading: ReadonlyValue<boolean>
-  excelDisplayRows: ReadonlyValue<string[]>
-  excelRowHeight: ReadonlyValue<number>
+  readerScroll: Readonly<Ref<HTMLElement | null>>
+  readerMode: Readonly<Ref<ReaderMode>>
+  paragraphs: Readonly<Ref<string[]>>
+  wordParagraphHeights: Readonly<Ref<number[]>>
+  wordParagraphPrefix: Readonly<Ref<number[]>>
+  excelDisplayRows: Readonly<Ref<string[]>>
+  excelRowHeight: Readonly<Ref<number>>
   excelHeaderHeight: number
-  nextFrame: () => Promise<void>
 }
 
-export type ReaderSearchLocation = { matchOffset: number }
+export type Destination = { chapterId: string; offset?: number; keyword?: string }
+
+// Layout trims whitespace and wraps Excel lines. Follow the actual source rather
+// than assuming a fixed separator between displayed paragraphs or rows.
+function* textPositions(source: string, pieces: string[]) {
+  let start = 0
+  for (const [index, text] of pieces.entries()) {
+    if (!text) continue
+    const offset = source.indexOf(text, start)
+    if (offset < 0) continue
+    start = offset + text.length
+    yield { index, offset, end: start }
+  }
+}
 
 export function useReaderLocator(options: ReaderLocatorOptions) {
-  function locate(result: ReaderSearchLocation, book: Book, chapter: Book['chapters'][number]) {
-    const scroll = options.readerScroll.value
-    if (!scroll || options.selectedBook.value?.id !== book.id || options.currentChapter.value?.id !== chapter.id) return
-    const contentOffset = Math.max(0, result.matchOffset - chapter.title.length - 1)
+  const highlighted = shallowRef(-1)
+  let pending: Destination | undefined
 
-    if (options.readerMode.value === 'word') {
-      const chapterParagraphs = chapter.content.split(/\n\s*\n/).map((text) => text.trim()).filter(Boolean)
-      let paragraphIndex = 0
-      let localOffset = contentOffset
-      for (let index = 0; index < chapterParagraphs.length; index += 1) {
-        const length = chapterParagraphs[index].length
-        if (localOffset <= length) {
-          paragraphIndex = index
-          break
-        }
-        localOffset -= length + 2
-        paragraphIndex = Math.min(index + 1, chapterParagraphs.length - 1)
-      }
-      const paragraphHeight = options.wordParagraphHeights.value[paragraphIndex] ?? 72
-      const paragraphTop = options.wordParagraphPrefix.value[paragraphIndex] ?? 0
-      const fraction = Math.min(1, localOffset / Math.max(1, chapterParagraphs[paragraphIndex]?.length ?? 1))
-      const marker = scroll.querySelector('.word-virtual-spacer') as HTMLElement | null
-      const bodyTop = marker?.offsetTop ?? 190
-      const target = bodyTop + paragraphTop + paragraphHeight * fraction - scroll.clientHeight * 0.25
-      scroll.scrollTop = Math.max(0, Math.min(scroll.scrollHeight, target))
-      return
-    }
-
-    const positionExcelResult = (attempt: number) => {
-      if (options.selectedBook.value?.id !== book.id || options.currentChapter.value?.id !== chapter.id) return
-      if (options.excelLoading.value && attempt < 4) {
-        void options.nextFrame().then(() => positionExcelResult(attempt + 1))
-        return
-      }
-      if (!options.excelDisplayRows.value.length) {
-        const ratio = result.matchOffset / Math.max(1, chapter.title.length + chapter.content.length)
-        scroll.scrollTop = Math.max(0, Math.min(scroll.scrollHeight, scroll.scrollHeight * ratio))
-        return
-      }
-      let consumed = 0
-      let rowIndex = 0
-      for (let index = 0; index < options.excelDisplayRows.value.length; index += 1) {
-        const row = options.excelDisplayRows.value[index]
-        if (contentOffset <= consumed + row.length) {
-          rowIndex = index + 1
-          break
-        }
-        consumed += row.length + 1
-        rowIndex = index + 2
-      }
-      const target = options.excelHeaderHeight + rowIndex * options.excelRowHeight.value - scroll.clientHeight * 0.25
-      scroll.scrollTop = Math.max(0, Math.min(scroll.scrollHeight, target))
-    }
-
-    positionExcelResult(0)
+  function queue(target?: Destination) {
+    pending = target
+    highlighted.value = -1
   }
 
-  return { locate }
+  function positions(content: string) {
+    return textPositions(content, options.readerMode.value === 'excel' ? options.excelDisplayRows.value : options.paragraphs.value)
+  }
+
+  function selectionStart(content: string, range: Range) {
+    const node = range.startContainer
+    const element = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('[data-piece]')
+    if (!element) return 0
+    for (const piece of positions(content)) {
+      if (piece.index !== Number(element.dataset.piece)) continue
+      const prefix = range.cloneRange()
+      prefix.selectNodeContents(element)
+      prefix.setEnd(node, range.startOffset)
+      return piece.offset + prefix.toString().length
+    }
+    return 0
+  }
+
+  // Called only after the requested chapter is laid out, including virtual rows.
+  function apply(chapter: Book['chapters'][number]) {
+    const scroll = options.readerScroll.value
+    if (!scroll || !pending || chapter.id !== pending.chapterId) return
+    const { offset, keyword } = pending
+    pending = undefined
+    const match = offset ?? (keyword ? chapter.content.toLocaleLowerCase().indexOf(keyword.toLocaleLowerCase()) : -1)
+    scroll.scrollLeft = 0
+    scroll.scrollTop = 0
+    if (match < 0) return
+    for (const piece of positions(chapter.content)) {
+      if (piece.end <= match) continue
+      highlighted.value = piece.index
+      let top: number
+      if (options.readerMode.value === 'excel') {
+        top = options.excelHeaderHeight + (piece.index + 1) * options.excelRowHeight.value
+      } else {
+        const marker = scroll.querySelector<HTMLElement>('.word-virtual-spacer')
+        const fraction = Math.max(0, match - piece.offset) / (piece.end - piece.offset)
+        top = (marker?.offsetTop ?? 0) + options.wordParagraphPrefix.value[piece.index] + options.wordParagraphHeights.value[piece.index] * fraction
+      }
+      scroll.scrollTop = Math.max(0, top - scroll.clientHeight * .25)
+      break
+    }
+  }
+  return { queue, apply, highlighted, selectionStart }
 }

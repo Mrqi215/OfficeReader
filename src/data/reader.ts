@@ -42,6 +42,11 @@ export interface ReaderSettings {
   readerMode: ReaderMode
   colorTheme: ColorTheme
   fontScale: 'small' | 'medium' | 'large'
+  wordFontFamily: string
+  textBold: boolean
+  textItalic: boolean
+  textUnderline: boolean
+  textAlign: 'left' | 'center' | 'right' | 'justify'
   excelFontFamily: string
   excelFontSize: number
   compactMode: boolean
@@ -187,7 +192,9 @@ export async function deleteBookContent(bookId: string) {
 export function loadProgress(): ReadingPosition[] { return readJson<ReadingPosition[]>(PROGRESS_KEY, []) }
 export function saveProgress(progress: ReadingPosition[]) { writeJson(PROGRESS_KEY, progress) }
 export function loadSettings(): ReaderSettings {
-  const defaults: ReaderSettings = { readerMode: 'excel', colorTheme: 'light', fontScale: 'medium', excelFontFamily: '宋体', excelFontSize: 12, compactMode: false, alwaysOnTop: false, closeToTray: true, autoSave: true, updateProxyMode: 'auto', updateProxy: '' }
+  const defaults: ReaderSettings = { readerMode: 'excel', colorTheme: 'light', fontScale: 'medium',
+    wordFontFamily: '', textBold: false, textItalic: false, textUnderline: false, textAlign: 'left',
+    excelFontFamily: '宋体', excelFontSize: 12, compactMode: false, alwaysOnTop: false, closeToTray: true, autoSave: true, updateProxyMode: 'auto', updateProxy: '' }
   return { ...defaults, ...readJson<Partial<ReaderSettings>>(SETTINGS_KEY, {}) }
 }
 export function saveSettings(settings: ReaderSettings) { writeJson(SETTINGS_KEY, settings) }

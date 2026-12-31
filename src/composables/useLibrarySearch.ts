@@ -1,4 +1,5 @@
-import { computed, nextTick, onBeforeUnmount, shallowRef, watch, type Ref } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, watch, type Ref } from 'vue'
+import type { Destination } from './useReaderLocator'
 import { loadChapterContent, type Book } from '../data/reader'
 import { invokeCommand, isTauriRuntime, type RuntimeSearchResult } from '../data/tauri'
 
@@ -6,11 +7,8 @@ type LibrarySearchOptions = {
   query: Ref<string>
   books: Readonly<Ref<Book[]>>
   filtered: Readonly<Ref<boolean>>
-  openBook: (book: Book) => Promise<void>
+  openBook: (book: Book, destination: Destination) => Promise<void>
   showToast: (message: string) => void
-  readerScroll: Ref<HTMLElement | null>
-  syncExcelViewport: () => void
-  selectedChapterIndex: Ref<number>
   ensureChapterContent: (book: Book, chapter: Book['chapters'][number]) => Promise<void>
 }
 
@@ -69,11 +67,7 @@ export function useLibrarySearch(options: LibrarySearchOptions) {
     const book = options.books.value.find((entry) => entry.id === result.book_id)
     if (!book) { options.showToast('搜索结果对应的书籍已不在书库中'); return }
     try {
-      await options.openBook(book)
-      options.selectedChapterIndex.value = Math.max(0, Math.min(result.chapter_index, book.chapters.length - 1))
-      await nextTick()
-      options.readerScroll.value?.scrollTo({ top: 0 })
-      options.syncExcelViewport()
+      await options.openBook(book, { chapterId: result.chapter_id, keyword: options.query.value.trim() })
     } catch (reason) {
       options.showToast(reason instanceof Error ? reason.message : '无法打开搜索结果，请重试')
     }

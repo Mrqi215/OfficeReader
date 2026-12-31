@@ -19,8 +19,8 @@ const shortcutLabels: Record<string, string> = {
   'mode-excel': '切换 Excel 模式',
 }
 const keyboardHelp = [
-  ['检索本书', 'Ctrl F'], ['上一章 / 下一章', 'Alt ← / →'],
-  ['切换 Word 模式', 'Ctrl Alt 1'], ['切换 Excel 模式', 'Ctrl Alt 2'],
+  ['搜索书库 / 检索本书', 'Ctrl F'], ['书库与阅读页切换', 'Ctrl Alt Space'], ['上一章 / 下一章', 'Alt ← / →'],
+  ['保存新笔记', 'Ctrl Enter'], ['切换 Word 模式', 'Ctrl Alt 1'], ['切换 Excel 模式', 'Ctrl Alt 2'],
 ]
 watch(() => props.shortcuts, (values) => { drafts.value = values.map((value) => ({ ...value })) }, { deep: true, immediate: true })
 
@@ -52,7 +52,7 @@ async function save(draft: ShortcutDefinition) {
         <label class="setting-row"><span><strong>默认阅读模式</strong><small>打开书籍时使用的页面外观</small></span><select :value="settings.readerMode" @change="update('readerMode', ($event.target as HTMLSelectElement).value as ReaderSettings['readerMode'])"><option value="word">Word 阅读</option><option value="excel">Excel 阅读</option></select></label>
         <label class="setting-row"><span><strong>Word 正文字号</strong><small>Excel 字号在工作表工具栏中调整</small></span><select :value="settings.fontScale" @change="update('fontScale', ($event.target as HTMLSelectElement).value as ReaderSettings['fontScale'])"><option value="small">小号</option><option value="medium">标准</option><option value="large">大号</option></select></label>
         <label class="setting-row"><span><strong>颜色主题</strong></span><select :value="settings.colorTheme" @change="update('colorTheme', ($event.target as HTMLSelectElement).value as ReaderSettings['colorTheme'])"><option value="light">浅色</option><option value="dark">深色</option></select></label>
-        <label class="setting-row"><span><strong>紧凑阅读</strong><small>隐藏侧栏，给正文更多空间；Esc 退出</small></span><input :checked="settings.compactMode" type="checkbox" role="switch" @change="update('compactMode', ($event.target as HTMLInputElement).checked)" /></label>
+        <label class="setting-row"><span><strong>紧凑阅读</strong><small>阅读时隐藏目录和工具栏，按 Esc 退出</small></span><input :checked="settings.compactMode" type="checkbox" role="switch" @change="update('compactMode', ($event.target as HTMLInputElement).checked)" /></label>
       </section>
       <section class="settings-card">
         <div class="settings-card-heading"><h2>窗口与保存</h2></div>

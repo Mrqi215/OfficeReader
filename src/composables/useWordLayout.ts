@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, shallowRef, watch, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, shallowRef, watch, type Ref } from 'vue'
 import type { Book, ReaderSettings } from '../data/reader'
 
 export function useWordLayout(options: {
@@ -57,6 +57,30 @@ export function useWordLayout(options: {
     const spacer = content.querySelector<HTMLElement>('.word-virtual-spacer')
     if (spacer) headingHeight.value = spacer.getBoundingClientRect().top - target.getBoundingClientRect().top + target.scrollTop
   }
+
+  // Read the actual visible paragraph before changing the virtual spacer heights.
+  // Line breaks in CJK text need not match the estimated paragraph widths.
+  watch([paragraphPrefix, options.chapter], async ([prefix, chapter], [previous, oldChapter]) => {
+    const viewport = options.readerScroll.value
+    if (!viewport || oldChapter !== chapter || previous.length !== prefix.length) return
+    const top = viewport.getBoundingClientRect().top
+    const anchor = [...viewport.querySelectorAll<HTMLElement>('p[data-piece]')]
+      .find(element => element.getBoundingClientRect().bottom > top)
+    if (!anchor || viewport.scrollTop < headingHeight.value) return
+    const index = Number(anchor.dataset.piece)
+    const rect = anchor.getBoundingClientRect()
+    const fraction = (top - rect.top) / rect.height
+    await nextTick()
+    if (viewport !== options.readerScroll.value || prefix !== paragraphPrefix.value) return
+    viewport.scrollTop = headingHeight.value + prefix[index] + fraction * paragraphHeights.value[index]
+    syncViewport(viewport)
+    await nextTick()
+    const rendered = viewport.querySelector<HTMLElement>(`p[data-piece="${index}"]`)
+    if (!rendered || prefix !== paragraphPrefix.value) return
+    const actual = rendered.getBoundingClientRect()
+    viewport.scrollTop += actual.top - top + fraction * actual.height
+    syncViewport(viewport)
+  })
 
   let observer: ResizeObserver | undefined
   watch(options.readerScroll, (element) => {

@@ -12,11 +12,9 @@ export type ReaderSearchResult = {
 
 type ReaderSearchOptions = {
   selectedBook: { readonly value: Book | null }
-  readerScroll: Ref<HTMLElement | null>
   readerSearchInput: Ref<HTMLInputElement | null>
   ensureChapterContent: (book: Book, chapter: Book['chapters'][number]) => Promise<void>
-  selectChapter: (index: number) => void
-  locateResult?: (result: ReaderSearchResult, book: Book, chapter: Book['chapters'][number]) => void
+  selectMatch: (index: number, offset: number) => void
 }
 
 export function useReaderSearch(options: ReaderSearchOptions) {
@@ -127,20 +125,10 @@ export function useReaderSearch(options: ReaderSearchOptions) {
   function jump(result: ReaderSearchResult) {
     const book = options.selectedBook.value
     if (!book) return
-    options.selectChapter(result.chapterIndex)
+    const chapter = book.chapters[result.chapterIndex]
+    if (!chapter) return
     close()
-    nextTick(() => {
-      const chapter = book.chapters[result.chapterIndex]
-      if (chapter && options.locateResult) {
-        options.locateResult(result, book, chapter)
-        return
-      }
-      const scroll = options.readerScroll.value
-      if (!scroll) return
-      if (!chapter) return
-      const ratio = result.matchOffset / Math.max(1, chapter.title.length + chapter.content.length)
-      scroll.scrollTop = Math.min(scroll.scrollHeight, Math.max(0, scroll.scrollHeight * ratio))
-    })
+    options.selectMatch(result.chapterIndex, result.matchOffset - chapter.title.length - 1)
   }
 
   watch(options.selectedBook, close, { flush: 'sync' })

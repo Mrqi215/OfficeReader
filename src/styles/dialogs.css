@@ -7,7 +7,7 @@
 .encoding-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .annotation-backdrop { position: fixed; z-index: 40; inset: 0; display: grid; place-items: center; padding: 20px; background: rgb(16 43 69 / .32); backdrop-filter: blur(3px); }
 .annotation-panel { width: min(520px, 100%); max-height: min(760px, 92vh); overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 24px 70px rgb(25 48 67 / .24); color: var(--text); }
-.annotation-head { display: flex; justify-content: space-between; gap: 16px; padding: 24px 24px 18px; border-bottom: 1px solid var(--line); }
+.annotation-head { display: flex; align-items: center; gap: 16px; padding: 15px 24px; border-bottom: 1px solid var(--line); }
 .annotation-head h2 { margin: 3px 0 4px; font: 500 24px var(--font-reading); }
 .annotation-head p:not(.eyebrow) { margin: 0; color: var(--text-muted); font-size: 12px; }
 .annotation-section { padding: 17px 24px; border-bottom: 1px solid var(--line); }
@@ -22,10 +22,20 @@
 .annotation-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .annotation-note-actions { margin-top: 8px; }
 .annotation-note { margin-top: 12px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-muted); }
-.annotation-note p { margin: 0; color: var(--text); font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
+.annotation-note p { overflow-wrap: anywhere; margin: 0; color: var(--text); font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
 .annotation-empty { margin: 12px 0 0; color: var(--text-faint); font-size: 12px; text-align: center; }
 .danger-text { color: var(--danger); }
 @media (max-width: 640px) { .annotation-backdrop { padding: 10px; } .annotation-panel { max-height: 94vh; } .annotation-head, .annotation-section { padding-inline: 16px; } }
 .annotation-save-error { margin: 16px 24px 0; color: var(--danger); font-size: 13px; }
-.annotation-head > div { min-width: 0; overflow-wrap: anywhere; }
+.annotation-head > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .annotation-head > button { flex-shrink: 0; }
+
+.annotation-note-actions > span { display: flex; gap: 14px; }
+.annotation-panel .text-button { font-size: 12px; }
+.annotation-panel .primary-button { flex-shrink: 0; min-height: 32px; }
+@media (max-height: 600px) {
+  .annotation-head, .annotation-section { padding-block: 9px; }
+  .annotation-head h2 { font-size: 19px; }
+  .annotation-section-head { margin-bottom: 5px; }
+  .annotation-textarea { min-height: 64px; }
+}
